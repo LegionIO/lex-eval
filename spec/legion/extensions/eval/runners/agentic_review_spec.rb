@@ -1,20 +1,12 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'support/structured_review'
 
 RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   let(:host) { Object.new.extend(described_class) }
 
-  before do
-    stub_const('Legion::LLM', Class.new do
-      # Mirrors Legion::LLM.structured(messages:, schema:, **) so a wrong keyword fails.
-      def self.structured(messages:, schema:, **); end
-
-      def self.respond_to_missing?(name, *)
-        name == :structured || super
-      end
-    end)
-  end
+  include_context 'with a structured reviewer'
 
   describe '#review_output' do
     let(:review_result) do
@@ -28,6 +20,30 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       result = host.review_output(input: 'question', output: 'answer')
       expect(result[:confidence]).to eq(0.92)
       expect(result[:recommendation]).to eq('approve')
+    end
+
+    it 'supports the module receiver used by CodeReview and emits one dispatch marker' do
+      logger = spy('logger')
+      allow(described_class).to receive(:log).and_return(logger)
+      expect(described_class.review_output(input: 'query', output: 'answer')).to eq(review_result)
+      expect(logger).to have_received(:unknown).once.with(a_string_including('source=lex-eval', 'operation=agentic_review', 'api=structured'))
+      expect(Legion::LLM).to have_received(:structured).once.with(
+        hash_including(caller:   a_hash_including(extension: 'lex-eval', requested_by: a_hash_including(type: :service)),
+                       messages: [a_hash_including(content: a_string_including('query', 'answer'))])
+      )
+    end
+
+    it 'keeps the original error visible when the caller uses an incompatible signature' do
+      allow(Legion::LLM).to receive(:structured).and_raise(ArgumentError, 'missing messages')
+      expect { host.review_output(input: 'q', output: 'a') }.to raise_error(ArgumentError, 'missing messages')
+    end
+
+    it 'rejects an invalid recommendation or confidence even when the JSON parsed' do
+      [review_result.merge(recommendation: 'unknown'), review_result.merge(confidence: '0.95'),
+       review_result.merge(confidence: 2), review_result.except(:explanation)].each do |data|
+        allow(Legion::LLM).to receive(:structured).and_return({ data: data, valid: true })
+        expect(host.review_output(input: 'q', output: 'a')).to include(recommendation: 'reject', confidence: 0.0, error: 'invalid review fields')
+      end
     end
 
     it 'uses custom review prompt when provided' do
@@ -56,6 +72,17 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_with_escalation' do
+    it 'escalates confident rejections and requests for revision' do
+      %w[reject revise].each do |recommendation|
+        allow(Legion::LLM).to receive(:structured).and_return(
+          { data: { confidence: 0.99, recommendation: recommendation, explanation: 'Fails the review.' }, valid: true }
+        )
+        result = host.review_with_escalation(input: 'q', output: 'a')
+        expect(result).to include(recommendation: recommendation, escalated: true)
+        expect(result[:action]).not_to eq(:auto_approve)
+      end
+    end
+
     context 'high confidence (> 0.9)' do
       before do
         allow(Legion::LLM).to receive(:structured).and_return(
@@ -104,6 +131,13 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_experiment' do
+    it 'does not report two missing reviews as a tie' do
+      allow(Legion::LLM).to receive(:started?).and_return(false)
+      result = host.review_experiment(input: 'q', output_a: 'first', output_b: 'second')
+      expect(result).to include(reviewed: false, reason: a_string_including('LLM unavailable'))
+      expect(result).not_to have_key(:winner)
+    end
+
     context 'when output_a scores higher' do
       before do
         call_count = 0

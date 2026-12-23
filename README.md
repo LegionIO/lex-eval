@@ -82,10 +82,28 @@ result = client.review_output(input: 'question', output: 'answer')
 # => { confidence: 0.92, recommendation: 'approve', issues: [], explanation: '...' }
 
 result = client.review_with_escalation(input: 'q', output: 'a')
-# => { action: :auto_approve, escalated: false, ... }  (confidence > 0.9)
-# => { action: :light_review, escalated: true, priority: :low, ... }  (0.6-0.9)
-# => { action: :full_review, escalated: true, priority: :high, ... }  (< 0.6)
+# => { action: :auto_approve, escalated: false, ... }  (approve at 0.9 or higher)
+# => { action: :light_review, escalated: true, priority: :low, ... }  (revision or moderate confidence)
+# => { action: :full_review, escalated: true, priority: :high, ... }  (reject or confidence below 0.6)
 ```
+
+## Generated code review
+
+Mind Growth and the Codegen subscriber call `Runners::CodeReview.review_generated`.
+Only an `approve` verdict returns `passed: true`. A reviewer can be highly
+confident that a proposed change needs revision or rejection.
+
+The host keeps its existing `codegen.self_generate.validation` controls.
+
+- `llm_review: true` requires a completed structured review. Invalid or unavailable responses block approval. Set it to `false` to omit the model stage.
+- `review_k` defaults to a single review. A larger panel requires all responses and a majority of approvals. A tie requests revision. A majority of rejections rejects the proposal.
+- `quality_gate.enabled: true` requires an available, passing Factory quality gate. Set it to `false` to skip the stage. An installed gate with no explicit switch retains its advisory score.
+
+`extensions.eval.review` in Legion Settings supplies the approval minimum
+(`minimum_confidence`, 0.5), escalation thresholds (`light_review_confidence`,
+0.6 and `auto_approve_confidence`, 0.9) and `experiment_tie_margin` (0.05).
+Evaluation returns a decision to its caller. It does not enable code generation
+or deploy a proposal.
 
 ## Development
 

@@ -2,6 +2,8 @@
 
 require 'open3'
 require 'tmpdir'
+require 'legion/extensions/eval/runners/agentic_review'
+require 'legion/extensions/eval/evaluators/security_evaluator'
 
 module Legion
   module Extensions
@@ -13,13 +15,14 @@ module Legion
 
           SPEC_TIMEOUT = 30
 
-          def review_generated(code:, spec_code:, context: {}, review_k: nil, review_models: nil, **extra) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
-            settings = validation_settings
+          def review_generated(code:, spec_code:, context: {}, review_k: nil, review_models: nil, **extra)
+            # The optional MCP service owns the existing codegen validation switches.
+            validation = Legion::Settings.dig(:codegen, :self_generate, :validation) || {}
             stages = {}
             issues = []
 
             # Stage 1: Syntax check
-            if settings[:syntax_check] != false
+            if validation[:syntax_check] != false
               stages[:syntax] = check_syntax(code, spec_code)
               unless stages[:syntax][:passed]
                 return build_result(passed: false, verdict: 'reject', stages: stages,
@@ -37,79 +40,57 @@ module Legion
             end
 
             # Stage 3: Spec execution (optional)
-            if settings[:run_specs] && !spec_code.to_s.empty?
+            if validation[:run_specs] && !spec_code.to_s.empty?
               stages[:specs] = run_specs(code, spec_code)
               unless stages[:specs][:passed]
-                issues << "specs failed: #{stages[:specs][:output]}"
+                detail = [stages[:specs][:output], stages[:specs][:errors]].compact.reject(&:empty?).join("\n")
+                issues << "specs failed: #{detail}"
                 return build_result(passed: false, verdict: 'revise', stages: stages, issues: issues, confidence: 0.2,
                                     code: code, spec_code: spec_code, extra: extra)
               end
             end
 
             # Stage 4: LLM review (optional)
-            if settings[:llm_review] && llm_available?
-              k = review_k || default_review_k
-              models = review_models || default_review_models
-              stages[:llm_review] = if k > 1
-                                      adversarial_llm_review(code, context, count: k, models: models)
-                                    else
-                                      llm_review(code, context, model_spec: build_model_assignments(1, models)&.first)
-                                    end
-              issues.concat(stages[:llm_review][:issues] || [])
+            if validation[:llm_review]
+              stages[:llm_review] = review_panel(code: code, context: context, count: review_k || validation[:review_k],
+                                                 models: review_models || validation[:review_models])
+              issues.concat(stages[:llm_review][:issues])
             end
 
-            # Stage 5: QualityGate (optional, requires lex-factory)
-            qg_settings = settings[:quality_gate] || {}
-            if quality_gate_available? && qg_settings[:enabled] != false
-              stages[:quality_gate] = run_quality_gate(stages, qg_settings)
-              unless stages[:quality_gate][:pass]
-                issues << "quality gate failed: aggregate #{stages[:quality_gate][:aggregate]} below threshold #{stages[:quality_gate][:threshold]}"
-              end
-            end
+            # An installed Factory can provide an advisory score. Requiring it is explicit.
+            gate = validation[:quality_gate] || {}
+            assess_quality(stages: stages, issues: issues, gate: gate) unless gate[:enabled] == false
 
             confidence = calculate_confidence(stages)
-            verdict = confidence >= 0.5 ? 'approve' : 'revise'
+            verdict = review_verdict(stages: stages, gate: gate, confidence: confidence)
 
-            build_result(passed: true, verdict: verdict, stages: stages, issues: issues, confidence: confidence,
+            build_result(passed: verdict == 'approve', verdict: verdict, stages: stages, issues: issues, confidence: confidence,
                          code: code, spec_code: spec_code, extra: extra)
           end
 
           private
 
-          def validation_settings
-            return {} unless defined?(Legion::Settings)
+          def review_verdict(stages:, gate:, confidence:)
+            review = stages[:llm_review]
+            return review[:recommendation] == 'reject' ? 'reject' : 'revise' if review && !stage_passed?(review)
+            return 'reject' if gate[:enabled] && stages.dig(:quality_gate, :error)
+            return 'revise' if gate[:enabled] && stages.dig(:quality_gate, :pass) != true
 
-            Legion::Settings.dig(:codegen, :self_generate, :validation) || {}
-          rescue StandardError => e
-            log.warn("validation_settings failed: #{e.message}")
-            {}
+            confidence >= Legion::Extensions::Eval.settings[:review][:minimum_confidence] ? 'approve' : 'revise'
           end
 
-          def default_review_k
-            return 1 unless defined?(Legion::Settings)
+          def review_panel(code:, context:, count:, models:)
+            if count && !(count.is_a?(Integer) && count.positive?)
+              return { passed: false, recommendation: 'reject', confidence: 0.0, issues: ['review_k must be a positive integer'] }
+            end
 
-            Legion::Settings.dig(:codegen, :self_generate, :validation, :review_k) || 1
-          rescue StandardError => e
-            log.warn(e.message)
-            1
-          end
+            return adversarial_llm_review(code, context, count: count, models: models) if count && count > 1
 
-          def default_review_models
-            return [] unless defined?(Legion::Settings)
-
-            Legion::Settings.dig(:codegen, :self_generate, :validation, :review_models) || []
-          rescue StandardError => e
-            log.warn(e.message)
-            []
+            llm_review(code, context, model_spec: build_model_assignments(1, models).first)
           end
 
           def provider_available?(provider_sym)
-            return false unless defined?(Legion::Settings)
-
             Legion::Settings.dig(:llm, :providers, provider_sym, :enabled) == true
-          rescue StandardError => e
-            log.warn(e.message)
-            false
           end
 
           def build_model_assignments(count, models)
@@ -137,26 +118,28 @@ module Legion
 
             reviews = assignments.map { |spec| llm_review(code, context, model_spec: spec) }
 
-            approvals = reviews.count { |r| r[:confidence] >= 0.5 }
+            approvals = reviews.count { |review| stage_passed?(review) }
             rejections = count - approvals
             all_issues = reviews.flat_map { |r| r[:issues] || [] }.uniq
-
-            avg_confidence = reviews.sum { |r| r[:confidence] || 0.0 } / reviews.size
+            rejects = reviews.count { |review| review[:recommendation] == 'reject' }
+            recommendation = if reviews.any? { |review| review[:error] } || rejects * 2 > count
+                               'reject'
+                             elsif approvals > rejections
+                               'approve'
+                             else
+                               'revise'
+                             end
 
             {
-              passed:     approvals > rejections,
-              issues:     all_issues,
-              confidence: avg_confidence,
-              k:          count,
-              approvals:  approvals,
-              rejections: rejections,
-              reviews:    reviews
+              passed:         recommendation == 'approve',
+              recommendation: recommendation,
+              issues:         all_issues,
+              confidence:     reviews.sum { |r| r[:confidence] }.fdiv(count),
+              k:              count,
+              approvals:      approvals,
+              rejections:     rejections,
+              reviews:        reviews
             }
-          rescue StandardError => e
-            log.warn("adversarial review failed: #{e.message}")
-            fallback = llm_review(code, context)
-            fallback.merge(k: count, approvals: (fallback[:passed] ? 1 : 0),
-                           rejections: (fallback[:passed] ? 0 : 1), reviews: [fallback])
           end
 
           def check_syntax(code, spec_code)
@@ -164,7 +147,7 @@ module Legion
             begin
               RubyVM::InstructionSequence.compile(code)
             rescue SyntaxError => e
-              log.debug("syntax check failed: #{e.message}")
+              handle_exception(e, level: :warn, operation: :check_syntax, target: :code)
               errors << "code: #{e.message}"
             end
 
@@ -172,7 +155,7 @@ module Legion
               begin
                 RubyVM::InstructionSequence.compile(spec_code)
               rescue SyntaxError => e
-                log.debug("spec syntax check failed: #{e.message}")
+                handle_exception(e, level: :warn, operation: :check_syntax, target: :spec)
                 errors << "spec: #{e.message}"
               end
             end
@@ -181,7 +164,7 @@ module Legion
           end
 
           def check_security(code)
-            evaluator = Evaluators::SecurityEvaluator.new
+            evaluator = Legion::Extensions::Eval::Evaluators::SecurityEvaluator.new
             evaluator.check(code: code)
           end
 
@@ -200,54 +183,66 @@ module Legion
 
               { passed: status.success?, output: stdout, errors: stderr, exit_code: status.exitstatus }
             end
-          rescue StandardError => e
-            log.warn("spec execution failed: #{e.message}")
+          rescue IOError, SystemCallError, ArgumentError => e
+            handle_exception(e, level: :warn, operation: :run_specs)
             { passed: false, output: '', errors: e.message, exit_code: -1 }
           end
 
           def llm_review(code, context, model_spec: nil)
-            return { passed: true, issues: [], confidence: 0.5 } unless defined?(Runners::AgenticReview)
-
-            extra_kwargs = {}
-            if model_spec
-              extra_kwargs[:model] = model_spec[:model] if model_spec[:model]
-              extra_kwargs[:provider] = model_spec[:provider] if model_spec[:provider]
-            end
-
-            result = Runners::AgenticReview.review_output(
+            result = Legion::Extensions::Eval::Runners::AgenticReview.review_output(
               input:         context,
               output:        code,
               review_prompt: 'Review this generated Ruby code for correctness, safety, and Legion conventions.',
-              **extra_kwargs
+              model:         model_spec&.dig(:model),
+              provider:      model_spec&.dig(:provider)
             )
 
-            {
-              passed:     result[:recommendation] == 'approve',
-              issues:     result[:issues] || [],
-              confidence: result[:confidence] || 0.5,
-              provider:   model_spec&.dig(:provider),
-              model:      model_spec&.dig(:model)
+            threshold = Legion::Extensions::Eval.settings[:review][:minimum_confidence]
+            passed = result[:recommendation] == 'approve' && result[:confidence] >= threshold
+            issues = Array(result[:issues]).dup
+            issues << "approval confidence #{result[:confidence]} below #{threshold}" if result[:recommendation] == 'approve' && !passed
+            issues << result[:explanation] if !passed && issues.empty?
+            review = {
+              passed:         passed,
+              recommendation: result[:recommendation],
+              issues:         issues,
+              confidence:     result[:confidence],
+              provider:       model_spec&.dig(:provider),
+              model:          model_spec&.dig(:model)
             }
-          rescue StandardError => e
-            log.warn("llm review failed: #{e.message}")
-            { passed: true, issues: ["llm review failed: #{e.message}"], confidence: 0.5 }
+            review[:error] = result[:error] if result[:error]
+            review
           end
 
-          def llm_available?
-            defined?(Legion::LLM) && Legion::LLM.respond_to?(:chat)
-          end
+          def assess_quality(stages:, issues:, gate:)
+            # Factory is an optional extension.
+            if defined?(Legion::Extensions::Factory::Helpers::QualityGate)
+              result = run_quality_gate(stages, gate)
+            elsif gate[:enabled]
+              result = { pass: false, error: 'lex-factory unavailable' }
+            else
+              return
+            end
 
-          def quality_gate_available?
-            defined?(Legion::Extensions::Factory::Helpers::QualityGate)
+            stages[:quality_gate] = result
+            return if result[:pass] == true
+
+            reason = result[:error] || "aggregate #{result[:aggregate]} below threshold #{result[:threshold]}"
+            issues << "quality gate failed: #{reason}"
           end
 
           def run_quality_gate(stages, qg_settings)
             kwargs = quality_gate_dimensions(stages)
             kwargs[:threshold] = qg_settings[:threshold] if qg_settings[:threshold]
-            Legion::Extensions::Factory::Helpers::QualityGate.score(**kwargs)
+            result = Legion::Extensions::Factory::Helpers::QualityGate.score(**kwargs)
+            return result if result.is_a?(Hash) && result[:aggregate].is_a?(Numeric) && result[:aggregate].between?(0, 1)
+
+            { pass: false, error: 'invalid quality gate result' }
+          rescue NameError, TypeError, ArgumentError, FrozenError => e
+            raise e
           rescue StandardError => e
-            log.warn("quality gate failed: #{e.message}")
-            { pass: true, aggregate: 1.0, threshold: 0.8, scores: {}, error: e.message }
+            handle_exception(e, level: :warn, operation: :run_quality_gate)
+            { pass: false, error: e.message }
           end
 
           def quality_gate_dimensions(stages)
@@ -281,8 +276,8 @@ module Legion
             scores << (stage_passed?(stages[:syntax]) ? 1.0 : 0.0) if stages[:syntax]
             scores << (stage_passed?(stages[:security]) ? 1.0 : 0.0) if stages[:security]
             scores << (stage_passed?(stages[:specs]) ? 1.0 : 0.3) if stages[:specs]
-            scores << (stages.dig(:llm_review, :confidence) || 0.5) if stages[:llm_review]
-            scores << stages.dig(:quality_gate, :aggregate) if stages[:quality_gate]
+            scores << stages.dig(:llm_review, :confidence) if stages[:llm_review]
+            scores << stages.dig(:quality_gate, :aggregate) if stages.dig(:quality_gate, :aggregate)
             scores
           end
 

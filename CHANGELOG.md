@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.15] - 2026-12-23
+
+### Fixed
+
+- Make `AgenticReview.review_output` callable by the CodeReview runner and the client. Use the host's native `llm_structured` helper and record each model attempt.
+- Align `passed` with the approval verdict. A confident rejection, revision request, malformed response or unavailable required reviewer cannot produce an approval.
+- Count actual votes in a complete review panel. Reject unavailable required quality checks and keep optional scores advisory. Preserve disabled stages and return the original task fields.
+- Include failed spec diagnostics in the existing result. Leave the spec launcher and code generation opt-ins unchanged.
+
+### Changed
+
+- Keep approval and escalation thresholds in `extensions.eval.review`. Existing Codegen validation options still select which stages run.
+- Require `legion-logging` 1.5.0 and `legion-settings` 1.4.5 or later for tagged logging, structured exceptions and reloadable defaults. Standalone checks still run without the optional LLM.
+
 ## [0.3.14] - 2026-11-05
 
 ### Fixed

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'support/structured_review'
 
 RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
   describe '.review_generated' do
@@ -173,8 +174,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
       let(:approve_review) { { passed: true, issues: [], confidence: 0.8 } }
 
       before do
-        allow(described_class).to receive(:llm_available?).and_return(true)
-        allow(described_class).to receive(:validation_settings).and_return({ llm_review: true, syntax_check: false })
+        allow(Legion::Settings).to receive(:dig).and_call_original
+        allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return({ llm_review: true, syntax_check: false })
         allow(described_class).to receive(:llm_review).and_return(approve_review)
       end
 
@@ -196,8 +197,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
     describe 'multi-provider adversarial review' do
       before do
-        allow(described_class).to receive(:llm_available?).and_return(true)
-        allow(described_class).to receive(:validation_settings).and_return({ llm_review: true, syntax_check: false })
+        allow(Legion::Settings).to receive(:dig).and_call_original
+        allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return({ llm_review: true, syntax_check: false })
       end
 
       context 'with review_models provided' do
@@ -275,16 +276,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
       context 'when review_models is nil (settings fallback)' do
         it 'reads review_models from settings when not passed' do
-          allow(Legion::Settings).to receive(:dig).and_return(nil)
           allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
-            { llm_review: true, syntax_check: false }
+            { llm_review: true, syntax_check: false, review_k: 2, review_models: [{ provider: :bedrock, model: 'claude-sonnet' }] }
           )
-          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation,
-                                                        :review_k).and_return(2)
-          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation,
-                                                        :review_models).and_return(
-                                                          [{ provider: :bedrock, model: 'claude-sonnet' }]
-                                                        )
           allow(described_class).to receive(:provider_available?).with(:bedrock).and_return(true)
 
           specs_received = []
