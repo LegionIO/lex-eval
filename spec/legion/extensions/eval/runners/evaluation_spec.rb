@@ -29,13 +29,15 @@ RSpec.describe Legion::Extensions::Eval::Runners::Evaluation do
         expect(result[:summary][:avg_score]).to eq(0.5)
       end
 
-      it 'includes row_index in each result' do
+      it 'retains the row index without crediting an empty check list' do
         result = host.run_evaluation(
           evaluator_name:   'check',
           evaluator_config: { type: :code, checks: [] },
           inputs:           inputs
         )
         expect(result[:results].map { |r| r[:row_index] }).to eq([0, 1])
+        expect(result[:summary]).to eq(total: 2, passed: 0, failed: 2, avg_score: 0.0)
+        expect(result[:results]).to all(include(passed: false, reason: :unverified_checks))
       end
     end
 

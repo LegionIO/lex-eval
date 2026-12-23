@@ -73,15 +73,29 @@ RSpec.describe Legion::Extensions::Eval::Evaluators::CodeEvaluator do
         result = evaluator.evaluate(input: 'test', output: 'not json')
         expect(result[:passed]).to be false
       end
+
+      it 'does not treat a blank response as JSON null' do
+        expect(evaluator.evaluate(output: '  ')).to include(passed: false)
+        expect(evaluator.evaluate(output: 'null')).to include(passed: true)
+      end
+
+      it 'reports a parse failure without logging the evaluated text' do
+        expect(evaluator).to receive(:handle_exception) do |error, **options|
+          expect(error).to be_a(Legion::JSON::ParseError)
+          expect(error.backtrace).not_to be_empty
+          expect(error.message).not_to include('private_fixture')
+          expect(options).to include(level: :warn, operation: :validate_json)
+        end
+        expect(evaluator.evaluate(output: 'private_fixture' * 8)).to include(passed: false)
+      end
     end
 
-    context 'with no checks' do
-      let(:evaluator) { described_class.new(name: 'empty', config: {}) }
-
-      it 'returns perfect score' do
-        result = evaluator.evaluate(input: 'test', output: 'anything')
-        expect(result[:score]).to eq(1.0)
-        expect(result[:passed]).to be true
+    it 'reports absent or empty checks as unverified' do
+      [nil, [], [{}], [{ type: :keyword_contains, keywords: [] }], [{ type: :regex, pattern: '' }], [{ type: :max_length }]].each do |checks|
+        evaluator = described_class.new(name: 'empty', config: { checks: checks }.compact)
+        expect(evaluator.evaluate(input: 'test', output: 'anything')).to include(
+          score: 0.0, passed: false, reason: :unverified_checks, failures: [:no_checks]
+        )
       end
     end
   end

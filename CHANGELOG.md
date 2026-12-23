@@ -7,7 +7,10 @@
 - Make `AgenticReview.review_output` callable by the CodeReview runner and the client. Use the host's native `llm_structured` helper and record each model attempt.
 - Align `passed` with the approval verdict. A confident rejection, revision request, malformed response or unavailable required reviewer cannot produce an approval.
 - Count actual votes in a complete review panel. Reject unavailable required quality checks and keep optional scores advisory. Preserve disabled stages and return the original task fields.
-- Include failed spec diagnostics in the existing result. Leave the spec launcher and code generation opt-ins unchanged.
+- Run trusted local specs in a separate process group with a deadline and bounded report files. Require a completed, passing example before crediting a suite. A timeout terminates the group and reaps its leader.
+- Keep spec execution local to an explicitly trusted Eval client when the host enables spec checks. Supplied jobs cannot grant permission. Preserve Mind Growth review without a spec body.
+- Use the structured LLM helper and its validated response for dataset judgments. Missing, malformed or incomplete judgments and empty code checks receive zero credit.
+- Preserve fractional averages when the model returns integer scores.
 
 ### Changed
 

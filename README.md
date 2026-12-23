@@ -35,7 +35,7 @@ result = client.run_evaluation(
 # Run a code-based evaluation
 client.run_evaluation(
   evaluator_name: 'json-validity',
-  evaluator_config: { type: :code },
+  evaluator_config: { type: :code, checks: [{ type: :json_valid }] },
   inputs: [{ input: 'parse this', output: '{"valid": true}', expected: nil }]
 )
 
@@ -47,8 +47,14 @@ client.list_evaluators
 
 | Type | Description |
 |------|-------------|
-| `:llm_judge` | Uses `legion-llm` to score output against expected using natural language criteria |
-| `:code` | Runs a Ruby proc or checks structural validity |
+| `:llm_judge` | Uses a running `legion-llm` service to judge output against a template or supplied criteria |
+| `:code` | Applies the configured `regex`, `keyword_contains`, `min_length`, `max_length` or `json_valid` checks |
+
+The judge requires a completed structured response with a normalized score,
+a boolean decision and an explanation. If the output, a required reference
+or a valid judgment is missing, the row fails with `score: 0.0` and
+`reason: :unverified_judgment`. A missing or empty list of code checks
+also fails the row with `reason: :unverified_checks`.
 
 ## Built-In Templates
 
@@ -98,6 +104,7 @@ The host keeps its existing `codegen.self_generate.validation` controls.
 - `llm_review: true` requires a completed structured review. Invalid or unavailable responses block approval. Set it to `false` to omit the model stage.
 - `review_k` defaults to a single review. A larger panel requires all responses and a majority of approvals. A tie requests revision. A majority of rejections rejects the proposal.
 - `quality_gate.enabled: true` requires an available, passing Factory quality gate. Set it to `false` to skip the stage. An installed gate with no explicit switch retains its advisory score.
+- `run_specs: true` requires a verified result for a supplied spec. Mind Growth passes `spec_code: nil` and runs its project checks separately.
 
 `extensions.eval.review` in Legion Settings supplies the approval minimum
 (`minimum_confidence`, 0.5), escalation thresholds (`light_review_confidence`,
@@ -105,12 +112,42 @@ The host keeps its existing `codegen.self_generate.validation` controls.
 Evaluation returns a decision to its caller. It does not enable code generation
 or deploy a proposal.
 
+### Trusted local spec checks
+
+For code and tests you have reviewed and trust, opt in when constructing
+a dedicated local client. The host must also set
+`codegen.self_generate.validation.run_specs` to `true`.
+
+```ruby
+local = Legion::Extensions::Eval::Client.new(trusted_specs: true)
+result = local.review_generated(
+  code: 'module ArithmeticFixture; def self.double(value) = value * 2; end',
+  spec_code: "RSpec.describe(ArithmeticFixture) { it('doubles') { expect(described_class.double(4)).to eq(8) } }"
+)
+result.dig(:stages, :specs)
+```
+
+The client runs the complete fixture suite in a private temporary directory
+using the active, locked Bundler project with RSpec installed. It gives the
+child a separate process group, a temporary home and an explicit environment.
+Only a zero exit with a matching report, at least one passed example and no
+failures or suite errors passes this stage. Pending examples alone earn no credit.
+In `extensions.eval.review`, `spec_timeout_seconds` defaults to 30 and
+`spec_output_bytes` defaults to 1,048,576 per file. A timeout terminates the
+process group and waits for its leader to exit.
+
+This runs Ruby with the local user's permissions. **Use only trusted fixtures.**
+Messages, runner arguments and model output cannot opt in. If a supplied spec
+requires execution, the runner module and default client request revision
+without starting a child.
+
 ## Development
 
 ```bash
 bundle install
-bundle exec rspec
-bundle exec rubocop
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
+bundle exec rubocop -A
 ```
 
 ## License

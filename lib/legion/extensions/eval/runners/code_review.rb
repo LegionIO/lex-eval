@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'open3'
-require 'tmpdir'
 require 'legion/extensions/eval/runners/agentic_review'
 require 'legion/extensions/eval/evaluators/security_evaluator'
 
@@ -13,13 +11,15 @@ module Legion
           extend self
           include Legion::Logging::Helper
 
-          SPEC_TIMEOUT = 30
-
           def review_generated(code:, spec_code:, context: {}, review_k: nil, review_models: nil, **extra)
             # The optional MCP service owns the existing codegen validation switches.
             validation = Legion::Settings.dig(:codegen, :self_generate, :validation)
             stages = {}
             issues = []
+            unless valid_source?(code: code, spec_code: spec_code)
+              return build_result(passed: false, verdict: 'reject', stages: stages, issues: ['invalid code or spec body'],
+                                  confidence: 0.0, code: code, spec_code: spec_code, extra: extra)
+            end
 
             # Stage 1: Syntax check
             unless validation && validation[:syntax_check] == false
@@ -39,11 +39,13 @@ module Legion
                                   code: code, spec_code: spec_code, extra: extra)
             end
 
-            # Stage 3: Spec execution (optional)
-            if validation && validation[:run_specs] && !spec_code.to_s.empty?
-              stages[:specs] = run_specs(code, spec_code)
-              unless stages[:specs][:passed]
-                detail = [stages[:specs][:output], stages[:specs][:errors]].compact.reject(&:empty?).join("\n")
+            # Mind Growth submits no spec body. An explicitly supplied suite
+            # must provide evidence when the host requires spec checks.
+            specs = run_specs(code: code, spec_code: spec_code, validation: validation)
+            if specs
+              stages[:specs] = specs
+              unless specs[:passed]
+                detail = [specs[:output], specs[:errors]].compact.reject(&:empty?).join("\n")
                 issues << "specs failed: #{detail}"
                 return build_result(passed: false, verdict: 'revise', stages: stages, issues: issues, confidence: 0.2,
                                     code: code, spec_code: spec_code, extra: extra)
@@ -148,6 +150,10 @@ module Legion
             }
           end
 
+          def valid_source?(code:, spec_code:)
+            code.is_a?(String) && !code.strip.empty? && (spec_code.nil? || spec_code.is_a?(String))
+          end
+
           def check_syntax(code, spec_code)
             errors = []
             begin
@@ -174,24 +180,12 @@ module Legion
             evaluator.check(code: code)
           end
 
-          def run_specs(code, spec_code)
-            Dir.mktmpdir('legion_code_review') do |dir|
-              File.write(File.join(dir, 'generated.rb'), code)
-              spec_content = "require_relative 'generated'\n#{spec_code}"
-              File.write(File.join(dir, 'generated_spec.rb'), spec_content)
+          def run_specs(code:, spec_code:, validation:)
+            return unless validation && validation[:run_specs] && !spec_code.nil?
+            return { passed: false, output: '', errors: 'run_specs must be a boolean', exit_code: -1 } unless validation[:run_specs] == true
+            return { passed: false, output: '', errors: 'spec execution requires a trusted local client', exit_code: -1 } unless @local_spec_runner
 
-              stdout, stderr, status = Open3.capture3(
-                'bundle', 'exec', 'rspec', File.join(dir, 'generated_spec.rb'),
-                '--format', 'progress',
-                chdir:   dir,
-                timeout: SPEC_TIMEOUT
-              )
-
-              { passed: status.success?, output: stdout, errors: stderr, exit_code: status.exitstatus }
-            end
-          rescue IOError, SystemCallError, ArgumentError => e
-            handle_exception(e, level: :warn, operation: :run_specs)
-            { passed: false, output: '', errors: e.message, exit_code: -1 }
+            @local_spec_runner.run(code: code, spec_code: spec_code)
           end
 
           def llm_review(code, context, model_spec: nil)
