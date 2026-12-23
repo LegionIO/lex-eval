@@ -12,6 +12,7 @@
 ### Changed
 
 - Keep approval and escalation thresholds in `extensions.eval.review`. Existing Codegen validation options still select which stages run.
+- Read optional validation controls from the MCP settings owner. Standalone checks run without installing a substitute validation profile.
 - Require `legion-logging` 1.5.0 and `legion-settings` 1.4.5 or later for tagged logging, structured exceptions and reloadable defaults. Standalone checks still run without the optional LLM.
 
 ## [0.3.14] - 2026-11-05

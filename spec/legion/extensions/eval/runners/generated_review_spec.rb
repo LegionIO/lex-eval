@@ -74,6 +74,14 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
     expect(Legion::LLM).not_to have_received(:structured)
   end
 
+  it 'keeps mandatory standalone checks without creating a host validation profile' do
+    allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(nil)
+    result = described_class.review_generated(**request)
+    expect(result).to include(passed: true, verdict: 'approve')
+    expect(result[:stages].keys).to contain_exactly(:syntax, :security)
+    expect(Legion::LLM).not_to have_received(:structured)
+  end
+
   it 'counts recommendations as votes, including an absolute majority of confident rejections' do
     allow(Legion::LLM).to receive(:structured).and_return(rejection, approval, rejection)
     result = described_class.review_generated(**request, review_k: 3)

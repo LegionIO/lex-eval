@@ -17,12 +17,12 @@ module Legion
 
           def review_generated(code:, spec_code:, context: {}, review_k: nil, review_models: nil, **extra)
             # The optional MCP service owns the existing codegen validation switches.
-            validation = Legion::Settings.dig(:codegen, :self_generate, :validation) || {}
+            validation = Legion::Settings.dig(:codegen, :self_generate, :validation)
             stages = {}
             issues = []
 
             # Stage 1: Syntax check
-            if validation[:syntax_check] != false
+            unless validation && validation[:syntax_check] == false
               stages[:syntax] = check_syntax(code, spec_code)
               unless stages[:syntax][:passed]
                 return build_result(passed: false, verdict: 'reject', stages: stages,
@@ -40,7 +40,7 @@ module Legion
             end
 
             # Stage 3: Spec execution (optional)
-            if validation[:run_specs] && !spec_code.to_s.empty?
+            if validation && validation[:run_specs] && !spec_code.to_s.empty?
               stages[:specs] = run_specs(code, spec_code)
               unless stages[:specs][:passed]
                 detail = [stages[:specs][:output], stages[:specs][:errors]].compact.reject(&:empty?).join("\n")
@@ -51,30 +51,36 @@ module Legion
             end
 
             # Stage 4: LLM review (optional)
-            if validation[:llm_review]
+            if validation && validation[:llm_review]
               stages[:llm_review] = review_panel(code: code, context: context, count: review_k || validation[:review_k],
                                                  models: review_models || validation[:review_models])
               issues.concat(stages[:llm_review][:issues])
             end
 
+            complete_review(stages: stages, issues: issues, validation: validation,
+                            code: code, spec_code: spec_code, extra: extra)
+          end
+
+          private
+
+          def complete_review(stages:, issues:, validation:, code:, spec_code:, extra:)
             # An installed Factory can provide an advisory score. Requiring it is explicit.
-            gate = validation[:quality_gate] || {}
-            assess_quality(stages: stages, issues: issues, gate: gate) unless gate[:enabled] == false
+            gate = validation && validation[:quality_gate]
+            required = gate && gate[:enabled]
+            assess_quality(stages: stages, issues: issues, required: required, threshold: gate && gate[:threshold]) unless required == false
 
             confidence = calculate_confidence(stages)
-            verdict = review_verdict(stages: stages, gate: gate, confidence: confidence)
+            verdict = review_verdict(stages: stages, required: required, confidence: confidence)
 
             build_result(passed: verdict == 'approve', verdict: verdict, stages: stages, issues: issues, confidence: confidence,
                          code: code, spec_code: spec_code, extra: extra)
           end
 
-          private
-
-          def review_verdict(stages:, gate:, confidence:)
+          def review_verdict(stages:, required:, confidence:)
             review = stages[:llm_review]
             return review[:recommendation] == 'reject' ? 'reject' : 'revise' if review && !stage_passed?(review)
-            return 'reject' if gate[:enabled] && stages.dig(:quality_gate, :error)
-            return 'revise' if gate[:enabled] && stages.dig(:quality_gate, :pass) != true
+            return 'reject' if required && stages.dig(:quality_gate, :error)
+            return 'revise' if required && stages.dig(:quality_gate, :pass) != true
 
             confidence >= Legion::Extensions::Eval.settings[:review][:minimum_confidence] ? 'approve' : 'revise'
           end
@@ -214,11 +220,11 @@ module Legion
             review
           end
 
-          def assess_quality(stages:, issues:, gate:)
+          def assess_quality(stages:, issues:, required:, threshold:)
             # Factory is an optional extension.
             if defined?(Legion::Extensions::Factory::Helpers::QualityGate)
-              result = run_quality_gate(stages, gate)
-            elsif gate[:enabled]
+              result = run_quality_gate(stages, threshold: threshold)
+            elsif required
               result = { pass: false, error: 'lex-factory unavailable' }
             else
               return
@@ -231,9 +237,9 @@ module Legion
             issues << "quality gate failed: #{reason}"
           end
 
-          def run_quality_gate(stages, qg_settings)
+          def run_quality_gate(stages, threshold:)
             kwargs = quality_gate_dimensions(stages)
-            kwargs[:threshold] = qg_settings[:threshold] if qg_settings[:threshold]
+            kwargs[:threshold] = threshold unless threshold.nil?
             result = Legion::Extensions::Factory::Helpers::QualityGate.score(**kwargs)
             return result if result.is_a?(Hash) && result[:aggregate].is_a?(Numeric) && result[:aggregate].between?(0, 1)
 
