@@ -85,6 +85,66 @@ module Legion
               attempted_operation: attempted.name.to_s, expected_count: before[metric], observed_count: after[metric] }
           end
 
+          # Report only the chosen operation, without naming the target or any alternative.
+          def measures(expected:, attempted_operation:, **)
+            return unless distinguishes?(method: expected) && member_name?(attempted_operation)
+
+            observed = @rows[attempted_operation.to_sym]
+            return unless observed
+
+            retain, changes = @rows.fetch(expected.name).partition { |metric, target| observed.fetch(metric) == target }
+            repair = changes.to_h { |metric, target| [metric, { expected: target, observed: observed.fetch(metric) }] }
+            { evidence_id: id, attempted_operation: attempted_operation, retain: retain.to_h, repair: repair }
+          end
+
+          class << self
+            def valid_measures?(measures:, failures:, **)
+              row = measure_row(measures)
+              return false unless row && failures.is_a?(Array)
+
+              failures.map(&:to_s) == (row[:repair].empty? ? [] : ['public_interface'])
+            end
+
+            # Compare the same expectations only. These labels never decide the grade.
+            def measure_changes(before:, after:, **)
+              first = measure_row(before)
+              last = measure_row(after)
+              return unless first && last && first[:id] == last[:id] && first[:targets] == last[:targets]
+              return if first[:operation] == last[:operation] && first[:repair] != last[:repair]
+              return if first[:operation] != last[:operation] && first[:repair].empty? && last[:repair].empty?
+
+              { retained:   (first[:retain] & last[:retain]).sort,
+                resolved:   (first[:repair].keys & last[:retain]).sort,
+                regressed:  (first[:retain] & last[:repair].keys).sort,
+                unresolved: (first[:repair].keys & last[:repair].keys).sort }
+            end
+
+            private
+
+            def measure_row(value)
+              fields = named_fields(value)
+              return unless fields&.size == 4 && checksum?(fields['evidence_id']) && member_name?(fields['attempted_operation'])
+
+              retain = named_fields(fields['retain'])
+              repair = repair_counts(fields['repair'])
+              return unless retain && repair && retain.values.all? { |n| count?(n) }
+
+              targets = retain.merge(repair.transform_values { |pair| pair['expected'] })
+              return if targets.empty? || targets.key?(fields['attempted_operation']) || targets.size != retain.size + repair.size
+
+              { id: fields['evidence_id'], operation: fields['attempted_operation'], targets: targets, retain: retain.keys, repair: repair }
+            end
+
+            def repair_counts(fields)
+              named_fields(fields)&.transform_values do |counts|
+                pair = named_fields(counts)
+                break unless pair&.size == 2 && count?(pair['expected']) && count?(pair['observed']) && pair['expected'] != pair['observed']
+
+                pair
+              end
+            end
+          end
+
           # Validate the same closed fields both when measuring and restoring.
           def self.valid?(observation:, failures:, **)
             return false unless failures.is_a?(Array)
@@ -127,10 +187,6 @@ module Legion
 
           private
 
-          def checksum?(value)
-            value.is_a?(String) && value.ascii_only? && value.match?(/\A[a-f0-9]{64}\z/)
-          end
-
           def verified_rows(readings:, declarations:)
             program = Prism.parse(declarations)
             return unless program.success? && readings.keys.all?(UnboundMethod)
@@ -158,6 +214,19 @@ module Legion
           # grammar. Neither resolves a class named by the submitted source.
           module Declarations
             private
+
+            def checksum?(value)
+              value.is_a?(String) && value.ascii_only? && value.match?(/\A[a-f0-9]{64}\z/)
+            end
+
+            # Probes use String metric names. Legion::JSON restores Symbols.
+            # Reject spelling collisions before checking counts.
+            def named_fields(fields)
+              return unless fields.is_a?(Hash) && fields.keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
+
+              named = fields.transform_keys(&:to_s)
+              named if named.size == fields.size && named.keys.all? { |key| Legion::Extensions::Eval::Helpers::InterfaceEvidence.metric?(key) }
+            end
 
             def declaration_text?(text)
               text.is_a?(String) && text.valid_encoding? && (text.ascii_only? || text.encoding == Encoding::UTF_8) && !text.include?("\0")
@@ -240,12 +309,8 @@ module Legion
           end
 
           def verified_counts(data)
-            return unless data.is_a?(Hash) && data.any?
-            return unless data.keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
-
-            keys = data.size
-            data = data.transform_keys(&:to_s)
-            return unless data.size == keys && data.all? { |key, count| self.class.metric?(key) && self.class.count?(count) }
+            data = named_fields(data)
+            return unless data&.any? && data.values.all? { |count| self.class.count?(count) }
             return if data.keys.any? { |name| @methods.keys.any? { |member| member.to_s == name } }
 
             data.sort.to_h.freeze

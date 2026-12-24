@@ -368,6 +368,30 @@ separately. Eval validates the binding and signatures. The operator
 remains responsible for the authenticity and coverage of the observations.
 This contract never runs a proposal or invokes a named method.
 
+### Check what a revision preserved
+
+Add `retain_checks: true` to the local measured client above to get
+`result[:measures]` for the operation the candidate actually chose.
+`retain` lists the matching counts. Each entry in `repair` has an
+`expected` and an `observed` count. The report omits other operations,
+and the original verdict and counterexample stay unchanged. Missing
+evidence, changed arguments or invalid controls yield no measures.
+
+```ruby
+evidence_type = Legion::Extensions::Eval::Helpers::InterfaceEvidence
+changes = evidence_type.measure_changes(
+  before: initial[:measures], after: revision[:measures]
+)
+```
+
+The result groups metric names under `retained`, `resolved`, `regressed`
+and `unresolved`. A revision can fix one count and break another while
+both attempts still fail. Incompatible observations return `nil`.
+When restoring reports, validate their shape with
+`evidence_type.valid_measures?(measures:, failures:)`. Separately
+check each receipt against its approved evidence ID and candidate.
+Counts alone cannot authenticate a receipt or award credit.
+
 ## Development
 
 ```bash

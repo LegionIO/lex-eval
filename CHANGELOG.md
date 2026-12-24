@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.25] - 2026-12-24
+
+### Added
+
+- Let a local reviewer opt into counts that a proposed operation met or missed. Compare two verified attempts to see which requirements a revision preserved, fixed or broke while keeping each independent grade intact.
+
 ## [0.3.24] - 2026-12-24
 
 ### Added

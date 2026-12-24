@@ -11,14 +11,26 @@ module Legion
         class MeasuredInterfaceComparison < Legion::Extensions::Eval::Helpers::PublicInterfaceComparison
           METHOD = Legion::Extensions::Eval::Helpers::SourceComparison::MEASURED
 
-          def initialize(measurement_id: nil, **)
+          def initialize(measurement_id: nil, retain_checks: false, **)
             super(**)
             @approved = measurement_id.dup.freeze if measurement_id.is_a?(String)
+            @retain_checks = retain_checks == true
           end
 
           def compare(**)
             report = super
-            report[:verified] ? report.merge(measurement_id: @approved) : report
+            return report unless report[:verified]
+
+            report[:measurement_id] = @approved
+            return report unless @retain_checks
+
+            # A pass already proves the exact member. Only a measured discrepancy
+            # identifies a different verified member on the unchanged call.
+            attempt = report[:success] ? @method.name.to_s : report.dig(:counterexample, :observation, :attempted_operation)
+            return report unless attempt
+
+            counts = @measurements.measures(expected: @method, attempted_operation: attempt)
+            counts ? report.merge(measures: counts) : report
           end
 
           private

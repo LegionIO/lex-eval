@@ -31,7 +31,7 @@ module Legion
                          Legion::Extensions::Eval::Helpers::PublicInterfaceComparison
                        end
           @interface_comparison = comparator.new(public_interface: public_interface, measurements: opts[:fixture_measurements],
-                                                 measurement_id: opts[:measurement_id])
+                                                 measurement_id: opts[:measurement_id], retain_checks: opts[:retain_checks])
         end
 
         def technical_findings(tenant_id:, since:, limit:, independent_only: false, **)

@@ -136,4 +136,75 @@ RSpec.describe Legion::Extensions::Eval::Helpers::MeasuredInterfaceComparison do
     result = client.compare_fixtures(before: before, candidate: control, reference: control, **options)
     expect(result).to include(method: 'static_public_interface', reason: :invalid_baseline, success: false)
   end
+
+  context 'with independently measured requirements on the chosen operation' do
+    let(:samples) { { plain: 'a', accent: 'é', combining: "e\u0301", line_break: "\r\n" } }
+    let(:probe) { Legion::JSON.dump(samples) }
+    let(:readings) do
+      %i[bytes characters graphemes].to_h do |name|
+        member = owner.public_instance_method(name)
+        [member, samples.transform_values { |text| member.bind_call(owner.new, text) }]
+      end
+    end
+    let(:site) { super().merge(method: owner.public_instance_method(:characters)) }
+    let(:control) { variant('characters(value)') }
+    let(:revision) { variant('graphemes(value)') }
+    let(:enabled) { options.merge(retain_checks: true) }
+    let(:authority) { Legion::Extensions::Eval::Helpers::InterfaceEvidence }
+    let(:initial) { assess(before, config: enabled).fetch(:measures) }
+    let(:revised) { assess(revision, config: enabled).fetch(:measures) }
+    let(:correct) { assess(config: enabled).fetch(:measures) }
+
+    it 'adds only the attempted counts while preserving each independent grade and original counterexample' do
+      [before, revision, control].each do |input|
+        expect(assess(input, config: enabled).except(:measures)).to eq(assess(input))
+      end
+      expect(initial).to eq(evidence_id: evidence.id, attempted_operation: 'bytes', retain: { 'plain' => 1, 'line_break' => 2 },
+                            repair: { 'accent' => { expected: 1, observed: 2 }, 'combining' => { expected: 2, observed: 3 } })
+      expect(Legion::JSON.dump(revised)).not_to match(/characters|bytes|fixture|ObservedCounter|counter\.rb/)
+      expect(correct[:repair]).to be_empty
+      expect(correct[:retain].size).to eq(samples.size)
+    end
+
+    it 'distinguishes a regression from a correction even when both attempts fail the same criterion' do
+      [initial, revised].each { |row| expect(authority.valid_measures?(measures: row, failures: [:public_interface])).to be(true) }
+      restored = Legion::JSON.load(Legion::JSON.dump(revised))
+      expect(authority.valid_measures?(measures: restored, failures: ['public_interface'])).to be(true)
+      expect(authority.measure_changes(before: initial, after: restored)).to eq(
+        retained: ['plain'], resolved: ['accent'], regressed: ['line_break'], unresolved: ['combining']
+      )
+      expect(authority.valid_measures?(measures: correct, failures: [])).to be(true)
+      expect(authority.measure_changes(before: initial, after: correct)).to include(resolved: %w[accent combining], regressed: [], unresolved: [])
+    end
+
+    it 'requires an explicit local opt-in and a verified, unchanged call' do
+      result = Legion::Extensions::Eval::Client.new(**options).compare_fixtures(before: before, candidate: revision, reference: control, retain_checks: true)
+      expect(result).not_to have_key(:measures)
+      expect(assess(revision, config: options.merge(retain_checks: 'true'))).not_to have_key(:measures)
+      expect(assess(revision, config: enabled.except(:measurement_id))).not_to have_key(:measures)
+      expect(assess(revision, config: enabled, reference: before)).not_to have_key(:measures)
+      [nil, variant('fallback(value)'), variant('graphemes(42)'), variant('graphemes(value) if ready')].each do |input|
+        expect(assess(input, config: enabled)).not_to have_key(:measures)
+      end
+    end
+
+    it 'declines missing, colliding, invalid or contradictory measurements' do
+      expect(authority.valid_measures?(measures: correct, failures: [:public_interface])).to be(false)
+      expect(authority.valid_measures?(measures: revised, failures: [])).to be(false)
+      [nil, initial.merge(extra: true), initial.merge(retain: {}, repair: {}), initial.merge(retain: { accent: 1 }),
+       initial.merge(retain: initial[:retain].merge(plain: 1)), initial.merge(retain: { plain: -1 }),
+       initial.merge(repair: { accent: { expected: 1, observed: 1 } }), initial.merge(repair: { accent: { expected: 1, observed: '2' } })].each do |row|
+        expect(authority.valid_measures?(measures: row, failures: [:public_interface])).to be(false)
+        expect(authority.measure_changes(before: row, after: revised)).to be_nil
+      end
+    end
+
+    it 'compares only identical evidence, metric sets and expectations with consistent operation outcomes' do
+      [revised.merge(evidence_id: 'a' * 64), revised.merge(attempted_operation: 'bytes'),
+       revised.merge(retain: { 'plain' => 1 }), revised.merge(retain: revised[:retain].merge('plain' => 2))].each do |row|
+        expect(authority.measure_changes(before: initial, after: row)).to be_nil
+      end
+      expect(authority.measure_changes(before: correct, after: correct.merge(attempted_operation: 'bytes'))).to be_nil
+    end
+  end
 end
