@@ -19,13 +19,19 @@ module Legion
           @opts = opts
           # Only the local constructor can opt in. Job arguments never grant execution.
           @local_spec_runner = Legion::Extensions::Eval::Helpers::SpecRunner.new if opts[:trusted_specs] == true
-          return if public_interface.nil?
+          measured = opts[:comparison] == Legion::Extensions::Eval::Helpers::SourceComparison::MEASURED
+          return if public_interface.nil? && !measured
 
           require 'legion/extensions/eval/helpers/public_interface_comparison'
 
-          @interface_comparison = Legion::Extensions::Eval::Helpers::PublicInterfaceComparison.new(
-            public_interface: public_interface, measurements: opts[:fixture_measurements]
-          )
+          comparator = if measured
+                         require 'legion/extensions/eval/helpers/measured_interface_comparison'
+                         Legion::Extensions::Eval::Helpers::MeasuredInterfaceComparison
+                       else
+                         Legion::Extensions::Eval::Helpers::PublicInterfaceComparison
+                       end
+          @interface_comparison = comparator.new(public_interface: public_interface, measurements: opts[:fixture_measurements],
+                                                 measurement_id: opts[:measurement_id])
         end
 
         def technical_findings(tenant_id:, since:, limit:, independent_only: false, **)

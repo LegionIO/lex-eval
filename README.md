@@ -323,6 +323,30 @@ does not change the public rubric, control identity or permission to run.
 the four check names and their descriptions. Use `static_fixture_checks`
 for the original five fixture checks. Unknown methods return `nil`.
 
+### Measure a supported call with the wrong behavior
+
+Eval 0.3.23 adds a separate local comparison for a direct, declared call
+that accepts the original arguments but produces the wrong result. Before
+the attempt, pin the independent evidence ID and check that the approved
+operation is the only measured operation with the required counts.
+
+```ruby
+reviewer = Legion::Extensions::Eval::Client.new(
+  comparison: 'measured_public_interface', public_interface: contract,
+  fixture_measurements: evidence, measurement_id: approved_id
+)
+result = reviewer.compare_fixtures(before: original, candidate: proposed, reference: reviewed)
+```
+
+Use the same approved evidence ID when checking a revision. A changed
+method, stale source, missing reading or indistinguishable expected result
+withholds credit. Two unsuccessful alternatives may share a reading.
+The reviewer cannot distinguish those alternatives on that metric.
+Supply representative independent probes and check held-out behavior
+separately. Eval validates the binding and signatures. The operator
+remains responsible for the authenticity and coverage of the observations.
+This contract never runs a proposal or invokes a named method.
+
 ## Development
 
 ```bash

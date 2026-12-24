@@ -169,8 +169,9 @@ RSpec.describe Legion::Extensions::Eval::Client, 'local public interface compari
 
   it 'returns only closed method names, criterion labels and descriptions' do
     expected = {
-      'static_fixture_checks'   => %i[scope syntax examples_preserved inert_actors isolated_settings],
-      'static_public_interface' => %i[scope syntax call_preserved public_interface]
+      'static_fixture_checks'     => %i[scope syntax examples_preserved inert_actors isolated_settings],
+      'static_public_interface'   => %i[scope syntax call_preserved public_interface],
+      'measured_public_interface' => %i[scope syntax call_preserved public_interface]
     }
     expected.each do |name, keys|
       contract = client.comparison_contract(method: name)

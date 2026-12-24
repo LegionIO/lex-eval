@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.23] - 2026-12-24
+
+### Added
+
+- Compare a supported public call against independent observations under an explicit local contract. Withhold credit if the approved outcome is ambiguous or the measurements have changed. Keep the static missing-method check separate.
+
 ## [0.3.22] - 2026-12-24
 
 ### Added

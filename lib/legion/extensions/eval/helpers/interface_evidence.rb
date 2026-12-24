@@ -42,6 +42,15 @@ module Legion
             member if member == @methods[site[:member]]
           end
 
+          # A measured result needs one distinguishable target and a current
+          # table. Other operations can share a failure without sharing credit.
+          def distinguishes?(method:, **)
+            return false unless id && method.is_a?(UnboundMethod) && @methods[method.name] == method
+            return false unless @methods.all? { |name, entry| @owner.public_method_defined?(name) && @owner.public_instance_method(name) == entry }
+
+            @rows.values.one?(@rows.fetch(method.name))
+          end
+
           def discrepancy(expected:, attempted:, **)
             return if expected == attempted
 

@@ -9,6 +9,7 @@ module Legion
         module SourceComparison
           FIXTURE = 'static_fixture_checks'
           INTERFACE = 'static_public_interface'
+          MEASURED = 'measured_public_interface'
           COMMON = {
             scope:  'Limit every edit to the approved relative file paths.',
             syntax: 'Keep each edited file valid Ruby.'
@@ -22,6 +23,10 @@ module Legion
             INTERFACE => COMMON.merge(
               call_preserved:   'Keep the receiver, arguments, surrounding control flow and all other source intact.',
               public_interface: 'Use a supported public method with the original arguments.'
+            ).freeze,
+            MEASURED  => COMMON.merge(
+              call_preserved:   'Keep the receiver, arguments, surrounding control flow and all other source intact.',
+              public_interface: 'Use a public operation that meets the stated behavior with the original arguments.'
             ).freeze
           }.freeze
 
