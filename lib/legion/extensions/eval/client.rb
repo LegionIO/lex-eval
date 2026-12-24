@@ -2,6 +2,7 @@
 
 require 'legion/extensions/eval/helpers/spec_runner'
 require 'legion/extensions/eval/helpers/source_comparison'
+require 'legion/extensions/eval/helpers/interface_evidence'
 
 module Legion
   module Extensions
@@ -22,7 +23,9 @@ module Legion
 
           require 'legion/extensions/eval/helpers/public_interface_comparison'
 
-          @interface_comparison = Legion::Extensions::Eval::Helpers::PublicInterfaceComparison.new(public_interface: public_interface)
+          @interface_comparison = Legion::Extensions::Eval::Helpers::PublicInterfaceComparison.new(
+            public_interface: public_interface, measurements: opts[:fixture_measurements]
+          )
         end
 
         def technical_findings(tenant_id:, since:, limit:, independent_only: false, **)

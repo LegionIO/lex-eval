@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.22] - 2026-12-24
+
+### Added
+
+- Explain a failed public call with a verified local observation or a measured argument mismatch. Preserve the independent verdict and keep the expected operation private.
+
 ## [0.3.21] - 2026-12-24
 
 ### Fixed

@@ -30,6 +30,12 @@ module Legion
             { method: method, requirements: requirements } if requirements
           end
 
+          def self.argument_mismatch?(counts:, **)
+            supplied = counts[:supplied]
+            supplied < counts[:minimum] || (counts[:maximum] && supplied > counts[:maximum]) ||
+              counts[:missing_keywords].positive? || counts[:extra_keywords].positive?
+          end
+
           def compare(before:, candidate:, reference:, **)
             original = analyze(sources: before)
             baseline = measure(files: original, original: original)

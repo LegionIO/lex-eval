@@ -1,0 +1,201 @@
+# frozen_string_literal: true
+
+require 'digest/sha2'
+require 'legion/json/helper'
+require 'prism'
+require 'legion/extensions/eval/helpers/source_comparison'
+
+module Legion
+  module Extensions
+    module Eval
+      module Helpers
+        # Only the local reviewer can supply a table of prior measurements.
+        # Operations are checked by reflection, never invoked.
+        class InterfaceEvidence
+          include Legion::JSON::Helper
+
+          attr_reader :id
+
+          def initialize(caller_sha256:, declarations:, probe_sha256:, readings:, **)
+            return unless checksum?(caller_sha256) && checksum?(probe_sha256)
+            return unless declarations.is_a?(String) && declarations.valid_encoding? && (declarations.ascii_only? || declarations.encoding == Encoding::UTF_8)
+            return if declarations.include?("\0")
+            return unless readings.is_a?(Hash) && readings.any?
+
+            @source = caller_sha256.dup.freeze
+            @inventory = Digest::SHA256.hexdigest(declarations)
+            @rows = verified_rows(readings: readings, declarations: declarations)
+            return unless @rows
+
+            signatures = @rows.keys.map { |name| [name, @methods.fetch(name).parameters] }
+            @id = Digest::SHA256.hexdigest(json_dump([@source, @inventory, probe_sha256, @owner.name, signatures, @rows])).freeze
+            freeze
+          end
+
+          def verified_member(method:, path:, original:, site:, **)
+            return unless id && method.owner == @owner && @methods[method.name] == method
+            return unless original[:digests][path] == @source && original[:digests].except(path).values == [@inventory]
+            return unless site && site[:direct] && @methods.key?(site[:member])
+            return unless @owner.public_method_defined?(site[:member])
+
+            member = @owner.public_instance_method(site[:member])
+            member if member == @methods[site[:member]]
+          end
+
+          def discrepancy(expected:, attempted:, **)
+            return if expected == attempted
+
+            before = @rows.fetch(expected.name)
+            after = @rows.fetch(attempted.name)
+            metric = before.keys.find { |name| before[name] != after[name] }
+            return unless metric
+
+            { source: 'trusted_host_control', measured: true, criterion: 'public_interface', control: metric,
+              attempted_operation: attempted.name.to_s, expected_count: before[metric], observed_count: after[metric] }
+          end
+
+          # Validate the same closed fields both when measuring and restoring.
+          def self.valid?(observation:, failures:, **)
+            return false unless failures.is_a?(Array)
+
+            labels = failures.map(&:to_s)
+            case observation
+            in { source: 'trusted_host_control', measured: true, criterion: 'public_interface', control: String => metric,
+                 attempted_operation: String => member, expected_count: Integer => expected, observed_count: Integer => actual, **nil }
+              labels == ['public_interface'] && metric?(metric) && member.ascii_only? && member.match?(/\A[a-z_]\w*[?!]?\z/) &&
+                count?(expected) && count?(actual) && expected != actual
+            in { source: 'declaration', criterion: 'public_interface', control: 'unsupported_arguments', observed_input: Hash => counts, **nil }
+              labels == %w[call_preserved public_interface] && parameter_mismatch?(counts)
+            in { source: 'syntax_tree', criterion: 'call_preserved', control: 'changed_literal', argument_kind: 'positional' | 'keyword',
+                 argument_position: Integer => index, **nil }
+              labels == ['call_preserved'] && count?(index) && index.positive?
+            else
+              false
+            end
+          end
+
+          def self.metric?(name)
+            name.is_a?(String) && name.ascii_only? && name.match?(/\A[a-z][a-z0-9_]{0,63}\z/)
+          end
+
+          # The wire representation uses unsigned 32-bit counts.
+          def self.count?(value)
+            value.is_a?(Integer) && value.between?(0, 0xffff_ffff)
+          end
+
+          def self.parameter_mismatch?(counts)
+            return false unless counts in { minimum: Integer => lower, maximum: Integer | nil, supplied: Integer,
+                                            missing_keywords: Integer, extra_keywords: Integer, **nil }
+            return false unless counts.values.compact.all? { |value| count?(value) }
+
+            upper = counts[:maximum]
+            return false if upper && upper < lower
+
+            Legion::Extensions::Eval::Helpers::SourceComparison.argument_mismatch?(counts: counts)
+          end
+
+          private
+
+          def checksum?(value)
+            value.is_a?(String) && value.ascii_only? && value.match?(/\A[a-f0-9]{64}\z/)
+          end
+
+          def verified_rows(readings:, declarations:)
+            program = Prism.parse(declarations)
+            return unless program.success? && readings.keys.all?(UnboundMethod)
+
+            @owner = readings.keys.first.owner
+            return unless named_owner?
+
+            @methods = readings.keys.to_h { |member| [member.name, member] }.freeze
+            return unless @methods.size == readings.size
+
+            signatures = declarations_for(program: program.value)
+            return unless signatures && readings.keys.all? { |member| declared?(member: member, signatures: signatures) }
+
+            rows = readings.sort_by { |member, _| member.name.to_s }.to_h { |member, data| [member.name, verified_counts(data)] }
+            return if rows.value?(nil) || rows.values.map(&:keys).uniq.size != 1
+
+            rows.freeze
+          end
+
+          def named_owner?
+            @owner.is_a?(Class) && @owner.name && @owner.instance_method(:method_missing).owner == BasicObject
+          end
+
+          # Accept one named class in its declared namespace. Ignore literal
+          # attr_reader declarations as witnesses and reject ambiguous scopes.
+          def declarations_for(program:)
+            parts = @owner.name.split('::')
+            statements = program.statements
+            while parts.any?
+              return unless statements.is_a?(Prism::StatementsNode) && statements.body.one?
+
+              node = statements.body.first
+              names = namespace(node: node, nested: statements != program.statements)
+              return unless names && names == parts.shift(names.size)
+
+              statements = node.body
+            end
+            direct_signatures(nodes: statements.body) if node.is_a?(Prism::ClassNode) && statements.is_a?(Prism::StatementsNode)
+          end
+
+          def namespace(node:, nested:)
+            return unless node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)
+            return if node.is_a?(Prism::ClassNode) && node.superclass
+
+            full = node.constant_path.slice
+            return if nested && full.start_with?('::')
+
+            names = full.delete_prefix('::').split('::')
+            names if names.any?
+          end
+
+          def direct_signatures(nodes:)
+            definitions = {}
+            all_names = []
+            nodes.each do |node|
+              if node.is_a?(Prism::DefNode) && !node.receiver && !node.body
+                all_names << node.name
+                definitions[node.name] = node.parameters&.signature.to_a
+              else
+                readers = reader_names(node: node)
+                return nil unless readers
+
+                all_names.concat(readers)
+              end
+            end
+            definitions if all_names.uniq == all_names
+          end
+
+          def reader_names(node:)
+            return unless node.is_a?(Prism::CallNode) && node.name == :attr_reader && !node.receiver && !node.block
+
+            symbols = node.arguments&.arguments
+            symbols.map { |symbol| symbol.unescaped.to_sym } if symbols&.any? && symbols.all?(Prism::SymbolNode)
+          end
+
+          def declared?(member:, signatures:)
+            return false unless member.owner == @owner && @owner.public_method_defined?(member.name)
+            return false unless member.source_location && @owner.public_instance_method(member.name) == member
+            return false unless member.name.to_s.ascii_only? && member.name.to_s.match?(/\A[a-z_]\w*[?!]?\z/)
+
+            signatures[member.name] == member.parameters
+          end
+
+          def verified_counts(data)
+            return unless data.is_a?(Hash) && data.any?
+            return unless data.keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
+
+            keys = data.size
+            data = data.transform_keys(&:to_s)
+            return unless data.size == keys && data.all? { |key, count| self.class.metric?(key) && self.class.count?(count) }
+            return if data.keys.any? { |name| @methods.keys.any? { |member| member.to_s == name } }
+
+            data.sort.to_h.freeze
+          end
+        end
+      end
+    end
+  end
+end

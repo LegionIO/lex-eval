@@ -290,6 +290,35 @@ methods with unknown arity and behavior defects in existing methods under
 separate review. A passing result establishes a static interface match.
 Runtime behavior and deployment still require independent verification.
 
+For a local public-call comparison with a single read-only declaration file,
+an operator can supply independent measurements taken on the trusted
+implementation. Use only preselected public methods and synthetic input.
+Pin the implementation, probe and observations in the probe digest.
+
+```ruby
+require 'legion/extensions/eval/helpers/interface_evidence'
+evidence = Legion::Extensions::Eval::Helpers::InterfaceEvidence.new(
+  caller_sha256: Digest::SHA256.hexdigest(original.fetch(path)), declarations: declaration_bytes,
+  probe_sha256: probe_digest, readings: observations
+)
+raise 'Unsupported evidence' unless evidence.id
+reviewer = Legion::Extensions::Eval::Client.new(public_interface: contract, fixture_measurements: evidence)
+```
+
+Each key in `observations` is a trusted public `UnboundMethod` on the same
+class. Each value supplies the same set of approved metric names with
+unsigned 32-bit counts. Use short lowercase identifiers only, without
+source text or method names. The operator verifies the measurements and
+their domain limits before constructing the evidence. Eval checks the
+actual signature against the supplied declaration and uses the first
+differing metric in alphabetical order. No operation or candidate runs.
+
+On a failed comparison, the optional `counterexample` contains only the
+approved evidence ID and a bounded observation. It distinguishes a measured
+operation mismatch from a changed literal or unsupported arguments. Unknown
+or ambiguous cases keep the ordinary grade without an explanation. This
+does not change the public rubric, control identity or permission to run.
+
 `client.comparison_contract(method: 'static_public_interface')` returns
 the four check names and their descriptions. Use `static_fixture_checks`
 for the original five fixture checks. Unknown methods return `nil`.

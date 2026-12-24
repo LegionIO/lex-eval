@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'prism'
 require 'legion/extensions/eval/helpers/source_comparison'
+require 'legion/extensions/eval/helpers/interface_evidence'
 
 module Legion
   module Extensions
@@ -15,16 +16,36 @@ module Legion
 
           METHOD = Legion::Extensions::Eval::Helpers::SourceComparison::INTERFACE
 
-          def initialize(public_interface:, **)
+          def initialize(public_interface:, measurements: nil, **)
             return unless public_interface in { path: String, line: Integer, receiver: Symbol, method: UnboundMethod, **nil }
 
             @path = public_interface[:path].dup.freeze
             @line = public_interface[:line]
             @receiver = public_interface[:receiver]
             @method = public_interface[:method]
+            @measurements = measurements if measurements.instance_of?(Legion::Extensions::Eval::Helpers::InterfaceEvidence)
           end
 
           private
+
+          # Evidence explains an already failed comparison. It never decides a grade.
+          def counterexample(files:, original:, checks:)
+            return unless @measurements && checks[:scope] && checks[:syntax]
+            return unless files[:digests].except(@path) == original[:digests].except(@path)
+
+            before = original[:site]
+            site = files[:site]
+            return unless before[:direct] && site && before[:receiver] == site[:receiver] && before[:surroundings] == site[:surroundings]
+
+            member = @measurements.verified_member(method: @method, path: @path, original: original, site: site)
+            return unless member
+
+            detail = explain_call(before: before, site: site, member: member, checks: checks)
+            failed = checks.reject { |_, passed| passed }.keys
+            return unless Legion::Extensions::Eval::Helpers::InterfaceEvidence.valid?(observation: detail, failures: failed)
+
+            { evidence_id: @measurements.id, observation: detail }
+          end
 
           def trusted?
             return false unless @method && @line.positive? && valid_path?(path: @path)
@@ -141,29 +162,85 @@ module Legion
           def supported?(site:)
             return false unless site && site[:direct] && site[:member] == @method.name
 
-            values = site[:arguments]&.arguments.to_a.dup
-            keywords = values.pop if values.last.is_a?(Prism::KeywordHashNode)
-            return false if values.any? { |value| value.is_a?(Prism::SplatNode) || value.is_a?(Prism::ForwardingArgumentsNode) }
+            shape = arguments(site: site)
+            return false unless shape
 
-            params = @method.parameters
-            required = params.count { |kind, _| kind == :req }
-            optional = params.count { |kind, _| kind == :opt }
-            return false if values.size < required || (values.size > required + optional && params.none? { |kind, _| kind == :rest })
-
-            compatible_keywords?(keywords: keywords, params: params)
+            accepted?(shape: shape, member: @method)
           end
 
-          def compatible_keywords?(keywords:, params:)
-            names = keywords&.elements.to_a.map do |entry|
-              return false unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
+          def arguments(site:)
+            values = site[:arguments]&.arguments.to_a.dup
+            keywords = values.pop if values.last.is_a?(Prism::KeywordHashNode)
+            return if values.any? { |value| value.is_a?(Prism::SplatNode) || value.is_a?(Prism::ForwardingArgumentsNode) }
 
-              entry.key.unescaped
-            end
-            return false unless names.uniq == names
+            entries = keywords&.elements.to_a
+            return unless entries.all? { |entry| entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode) }
 
+            names = entries.map { |entry| entry.key.unescaped }
+            return unless names.uniq == names
+
+            { positional: values, keywords: names.zip(entries.map(&:value)).to_h }
+          end
+
+          def counts(shape:, member:)
+            params = member.parameters
+            names = shape[:keywords].keys
+            minimum = params.count { |kind, _| kind == :req }
+            maximum = minimum + params.count { |kind, _| kind == :opt } unless params.any? { |kind, _| kind == :rest }
             required = params.filter_map { |kind, key| key.to_s if kind == :keyreq }
             optional = params.filter_map { |kind, key| key.to_s if kind == :key }
-            (required - names).empty? && ((names - required - optional).empty? || params.any? { |kind, _| kind == :keyrest })
+            extra = params.any? { |kind, _| kind == :keyrest } ? 0 : (names - required - optional).size
+            { minimum: minimum, maximum: maximum, supplied: shape[:positional].size,
+              missing_keywords: (required - names).size, extra_keywords: extra }
+          end
+
+          def accepted?(shape:, member:)
+            !Legion::Extensions::Eval::Helpers::SourceComparison.argument_mismatch?(counts: counts(shape: shape, member: member))
+          end
+
+          def explain_call(before:, site:, member:, checks:)
+            shape = arguments(site: site)
+            return unless shape
+
+            if checks[:call_preserved]
+              return unless accepted?(shape: shape, member: member)
+
+              return @measurements.discrepancy(expected: @method, attempted: member)
+            end
+            return unless member == @method
+            return changed_literal(original: arguments(site: before), proposal: shape) if checks[:public_interface]
+
+            details = counts(shape: shape, member: member)
+            # Without declared keywords Ruby can convert keyword syntax to a
+            # final positional hash. Do not claim an unsupported call then.
+            positional_hash = details[:maximum].nil? || details[:supplied] < details[:maximum]
+            accepts_keywords = member.parameters.any? { |kind, _| %i[key keyreq keyrest nokey].include?(kind) }
+            return if shape[:keywords].any? && positional_hash && !accepts_keywords
+
+            { source: 'declaration', criterion: 'public_interface', control: 'unsupported_arguments', observed_input: details }
+          end
+
+          def changed_literal(original:, proposal:)
+            return unless original && original[:keywords].keys == proposal[:keywords].keys && original[:positional].size == proposal[:positional].size
+
+            old = original[:positional] + original[:keywords].values
+            new_values = proposal[:positional] + proposal[:keywords].values
+            changes = old.each_index.reject do |index|
+              value = old[index]
+              new_values[index] in ^value
+            end
+            return unless changes.one?
+
+            index = changes.first
+            return unless [old[index], new_values[index]].all? { |node| literal?(node: node) }
+
+            count = original[:positional].size
+            { source: 'syntax_tree', criterion: 'call_preserved', control: 'changed_literal',
+              argument_kind: index < count ? 'positional' : 'keyword', argument_position: index < count ? index + 1 : index - count + 1 }
+          end
+
+          def literal?(node:)
+            node in Prism::StringNode | Prism::SymbolNode | Prism::IntegerNode | Prism::FloatNode | Prism::TrueNode | Prism::FalseNode | Prism::NilNode
           end
         end
       end
