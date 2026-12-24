@@ -2,6 +2,7 @@
 
 require 'time'
 require 'legion/logging/helper'
+require 'legion/extensions/eval/canary/helpers/technical_history'
 
 module Legion
   module Extensions
@@ -24,6 +25,7 @@ module Legion
               return if label.empty?
 
               fields = event.slice(:repository, :kind, :number, :source_id, :revision, :event_id, :occurred_at, :url)
+              fields.merge!(Legion::Extensions::Eval::Canary::Helpers::TechnicalHistory.new.details(event: event))
               fields.merge(case_id: event[:source_id], candidate_id: event[:revision], evidence_id: event[:event_id],
                            title: label, closes: event.fetch(:closes, [])).merge(measure(event: event))
             end
@@ -56,7 +58,8 @@ module Legion
             def merged?(event:, repository:)
               event[:state] == 'MERGED' && event[:source_id] == "github:#{repository}:pull:#{event[:number]}" &&
                 event[:url] == "https://github.com/#{repository}/pull/#{event[:number]}" && event[:revision].match?(/\A[0-9a-f]{40}\z/) &&
-                event[:closes].is_a?(Array) && event[:closes].all? { |number| number.is_a?(Integer) && number.positive? }
+                event[:closes].is_a?(Array) && event[:closes].size <= 100 && event[:closes].uniq.size == event[:closes].size &&
+                event[:closes].all? { |number| number.is_a?(Integer) && number.positive? }
             end
 
             def measure(event:)

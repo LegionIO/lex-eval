@@ -163,6 +163,10 @@ arguments before rating the required checks on that change's PR head.
 These scores describe the check results. They do not establish that the
 change solved every linked issue. The local reader rechecks the recorded
 results and returns each distinct event once within its bounded window.
+When supplied, `check_history` retains failure and recovery records for the
+same check and workflow. `issue_links` retains the observed closure and
+reopening history. Both preserve the collector's completeness flags.
+Missing or malformed history never supplies credit for an earlier result.
 `since` filters the task time. The original GitHub time remains in
 `occurred_at`. Supply the configured tenant exactly, including `nil` for
 an unpartitioned host. The `history_limit` default is 100 rows and
@@ -184,10 +188,19 @@ comparison.fetch(:candidate).fetch(:checks)
 ```
 
 The same static checks apply to all three maps. They cover file scope,
-Ruby syntax, preserving existing examples, inert actor construction and
-scoped settings. The report includes per-file digests. `verified` describes
-whether the original fails and the reviewed control passes. `executed`
-remains false. No proposal runs or receives deployment approval here.
+Ruby syntax, existing examples and their surrounding setup, inert actors
+and scoped settings. The report includes per-file digests. It recognizes
+constructor-free receivers or an inert timer factory. An absent-directory
+example must also rule out the host's default directory. Returning a nil
+setting by itself leaves that directory available to the loader.
+
+`verified` describes whether the original fails both isolation checks and
+the reviewed control passes. The comparison reports `success: true` only
+for a passing candidate with verified controls. A measured failure has
+status `:failed`. Missing candidates or invalid controls are `:unassessed`.
+This is a conservative check for the supported fixture patterns. It
+cannot establish runtime correctness. `executed` remains false and no
+proposal receives deployment approval.
 
 ## Development
 

@@ -17,7 +17,8 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     <<~RUBY
       RSpec.describe 'fixture' do
         context 'with a directory' do
-          before { allow(Legion::Settings).to receive(:dig).with(:agents, :directory).and_return('test') }
+          let(:agents_dir) { 'test' }
+          before { allow(Legion::Settings).to receive(:dig).with(:agents, :directory).and_return(agents_dir) }
           it('reads') { expect(read).to eq('test') }
         end
       end
@@ -25,7 +26,7 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
   end
   let(:original) { { 'spec/timer_spec.rb' => timer, 'spec/settings_spec.rb' => settings } }
   let(:corrected) do
-    isolated = settings.sub(/before \{.+\}/, 'around { |e| Legion::Settings.with_overlay(agents: { directory: dir }) { e.run } }')
+    isolated = settings.sub(/before \{.+\}/, 'around { |e| Legion::Settings.with_overlay(agents: { directory: agents_dir }) { e.run } }')
     { 'spec/timer_spec.rb' => timer.sub('described_class.new', 'described_class.allocate'), 'spec/settings_spec.rb' => isolated }
   end
 
@@ -37,7 +38,7 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     source = corrected.fetch('spec/timer_spec.rb')
     proposal = corrected.merge('spec/timer_spec.rb' => "raise 'inert source'\n#{source}")
     report = compare(candidate: proposal)
-    expect(report).to include(success: true, verified: true, executed: false, method: 'static_fixture_checks')
+    expect(report).to include(success: false, status: :failed, verified: true, executed: false, method: 'static_fixture_checks')
     expect(report.dig(:before, :checks)).to include(inert_actors: false, isolated_settings: false)
     expect(report.dig(:reference, :passed)).to be(true)
     expect(report.dig(:candidate, :passed)).to be(false)
@@ -48,6 +49,7 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     fallback = 'before { allow(Legion::Settings).to receive(:dig).and_call_original }'
     alternate = settings.sub('context', "#{fallback}\n context")
     report = compare(candidate: corrected.merge('spec/settings_spec.rb' => alternate))
+    expect(report).to include(success: true, status: :passed, verified: true, executed: false)
     expect(report.dig(:candidate, :passed)).to be(true)
     wrong_scope = settings.sub('context', "context('elsewhere') { #{fallback} }\n context")
     expect(compare(candidate: corrected.merge('spec/settings_spec.rb' => wrong_scope)).dig(:candidate, :checks, :isolated_settings)).to be(false)
@@ -62,8 +64,84 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     expect(compare(candidate: corrected.merge('unrelated.rb' => 'true')).dig(:candidate, :checks, :scope)).to be(false)
   end
 
+  it 'accepts a scoped inert timer factory while rejecting incomplete or unrelated setup' do
+    stub = 'before { allow(Concurrent::TimerTask).to receive(:new).and_return(double(execute: nil, shutdown: nil)) }'
+    source = timer.sub('  it ', "  #{stub}\n  it ")
+    report = compare(candidate: corrected.merge('spec/timer_spec.rb' => source))
+    expect(report).to include(success: true, status: :passed, verified: true, executed: false)
+    [source.sub('execute: nil', 'execute: launch'), source.sub('shutdown: nil', 'other: nil'),
+     source.sub('before', 'after'), "#{stub}\n#{timer}"].each do |text|
+      invalid = compare(candidate: corrected.merge('spec/timer_spec.rb' => text))
+      expect(invalid).to include(success: false, status: :failed)
+      expect(invalid.dig(:candidate, :checks, :inert_actors)).to be(false)
+    end
+  end
+
+  it 'can distinguish a delegated settings read from an isolated missing directory' do
+    scope = 'spec/settings_spec.rb'
+    delegate = <<~RUBY
+      before do
+        preserved = Legion::Settings.method(:dig)
+        allow(Legion::Settings).to receive(:dig) do |*keys|
+          keys == [:agents, :directory] ? agents_dir : preserved.call(*keys)
+        end
+      end
+    RUBY
+    alternate = settings.sub(/before \{.+\}/, delegate)
+    expect(compare(candidate: corrected.merge(scope => alternate))).to include(success: true, status: :passed)
+    lost = alternate.sub('preserved.call(*keys)', 'nil')
+    expect(compare(candidate: corrected.merge(scope => lost)).dig(:candidate, :checks, :isolated_settings)).to be(false)
+
+    before = original.merge(scope => settings.sub('and_return(agents_dir)', 'and_return(nil)'))
+    ambient = corrected.merge(scope => alternate.sub('? agents_dir :', '? nil :'))
+    explicit = settings.sub(/before \{.+\}/, 'before { allow(Legion::Extensions).to receive(:default_agents_directory).and_return(nil) }')
+    reference = corrected.merge(scope => explicit)
+    report = described_class.new.compare_fixtures(before: before, candidate: ambient, reference: reference)
+    expect(report).to include(success: false, status: :failed, verified: true, executed: false)
+    expect(report.dig(:candidate, :checks)).to include(examples_preserved: true, inert_actors: true, isolated_settings: false)
+  end
+
+  it 'never awards credit when the control itself suppresses the original examples' do
+    broken = corrected.transform_values { |text| text.sub('  it', "  around { |_example| nil }\n  it") }
+    expect(compare(candidate: corrected, reference: broken)).to include(success: false, status: :unassessed, verified: false)
+  end
+
   it 'does not establish an independent control if the original case or reference is invalid' do
-    expect(compare(candidate: corrected, reference: original)[:verified]).to be(false)
-    expect(described_class.new.compare_fixtures(before: {}, candidate: {}, reference: {})).to include(success: false)
+    [nil, {}, original].each do |reference|
+      report = compare(candidate: corrected, reference: reference)
+      expect(report).to include(success: false, status: :unassessed, verified: false, executed: false)
+      expect(report[:candidate]).to include(passed: false, status: :unassessed)
+    end
+    expect(described_class.new.compare_fixtures(before: {}, candidate: {}, reference: {})).to include(success: false, status: :unassessed)
+  end
+
+  it 'does not mark a missing proposal as a measured failure or a success' do
+    [nil, {}, { 'spec/timer_spec.rb' => nil }].each do |candidate|
+      report = compare(candidate: candidate)
+      expect(report).to include(success: false, status: :unassessed, verified: true, executed: false)
+      expect(report[:candidate]).to include(passed: false, status: :unassessed)
+    end
+  end
+
+  it 'retains the original groups, receivers, settings values and setup around each assertion' do
+    file = 'spec/settings_spec.rb'
+    fixed = corrected.fetch(file)
+    mutations = [
+      fixed.sub('directory: agents_dir', 'directory: nil'),
+      fixed.sub("let(:agents_dir) { 'test' }", ''),
+      fixed.sub("let(:agents_dir) { 'test' }", "let(:agents_dir) { 'other' }"),
+      fixed.sub("context 'with a directory'", "context 'with a directory', if: false"),
+      fixed.sub('e.run', 'e.run if false'),
+      fixed.sub('e.run', 'nil'),
+      fixed.sub('it(', "around { |_example| nil }\n it("),
+      fixed.sub('expect(read)', 'expect(true)'),
+      fixed.sub('to eq(\'test\')', 'to be_a(String)')
+    ]
+    mutations.each do |text|
+      expect(text).not_to eq(fixed)
+      report = compare(candidate: corrected.merge(file => text))
+      expect(report).to include(success: false, status: :failed, verified: true, executed: false)
+      expect(report.dig(:candidate, :passed)).to be(false)
+    end
   end
 end

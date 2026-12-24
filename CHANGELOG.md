@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.17] - 2026-12-24
+
+### Fixed
+
+- Keep fixture comparisons unassessed when the baseline, candidate or independent control is missing. A failed static comparison no longer reports success.
+- Verify the groups, hooks, helpers and fixture setup around each assertion. Recognize inert timer construction and scoped settings delegation while checking that the absent-directory example is independent of the host's files.
+
+### Added
+
+- Retain bounded GitHub check episodes, recovery evidence, issue closure and reopening records separately from the final PR-head grade. Preserve incomplete or truncated history as such.
+
 ## [0.3.16] - 2026-12-24
 
 ### Added
