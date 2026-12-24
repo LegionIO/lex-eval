@@ -5,6 +5,7 @@
 ### Fixed
 
 - Order verified GitHub findings by event time before applying the requested result limit. Keep the task receipt cutoff, bound the recent scan to 512 rows by default and omit unrelated payloads.
+- Check that directory isolation uses the fixture method. Leave overlapping settings stubs and non-text proposals unassessed.
 
 ## [0.3.17] - 2026-12-24
 

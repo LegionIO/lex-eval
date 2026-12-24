@@ -200,7 +200,9 @@ setting by itself leaves that directory available to the loader.
 `verified` describes whether the original fails both isolation checks and
 the reviewed control passes. The comparison reports `success: true` only
 for a passing candidate with verified controls. A measured failure has
-status `:failed`. Missing candidates or invalid controls are `:unassessed`.
+status `:failed`. Missing or non-text sources, invalid controls and overlapping
+settings stubs are `:unassessed`. A hook argument or local variable named
+`agents_dir` does not establish a read of the fixture directory.
 This is a conservative check for the supported fixture patterns. It
 cannot establish runtime correctness. `executed` remains false and no
 proposal receives deployment approval.

@@ -25,7 +25,7 @@ module Legion
             @unguarded = []
             @timer_scopes = []
             @bindings = []
-            @fallbacks = []
+            @settings_reads = Hash.new { |reads, scope| reads[scope] = [] }
             @default_directories = []
             @resets = []
             @isolated = true
@@ -49,8 +49,17 @@ module Legion
 
           def settings_preserved?(original:, **)
             absent = bindings.filter_map { |scope, directory| scope if directory.nil? }
-            @isolated && bindings == original.bindings && (absent - @default_directories).empty? &&
+            @isolated && !ambiguous? && bindings == original.bindings && (absent - @default_directories).empty? &&
               @resets.all? { |group| bindings.all? { |scope, _| scope.take(group.size) == group } }
+          end
+
+          # A broad default may precede the scoped read. Do not guess which
+          # binding wins when a later stub replaces or wraps that read.
+          def ambiguous?
+            @settings_reads.any? do |group, reads|
+              bindings.none? { |scope, _| scope.take(group.size) == group } ||
+                reads.drop_while { |read| read == :fallback }.size > 1
+            end
           end
 
           def actors_inert?(original:, **)
@@ -145,6 +154,7 @@ module Legion
 
               directory = delegated_directory(capture: step, step: nodes[index + 1])
               if directory
+                @settings_reads[scope] << :directory
                 @bindings |= [[scope, (directory unless directory == :default_directory)]]
                 consumed = index + 1
               elsif inert_timer?(step: step)
@@ -158,7 +168,7 @@ module Legion
           def setting_or_statement(step:, scope:)
             case step
             when statement(text: 'allow(Legion::Settings).to receive(:dig).and_call_original')
-              @fallbacks << scope
+              @settings_reads[scope] << :fallback
             when statement(text: 'allow(Legion::Settings).to receive(:dig).with(:agents, :directory).and_return(agents_dir)')
               strict_binding(scope: scope, value: :agents_dir)
             when statement(text: 'allow(Legion::Settings).to receive(:dig).with(:agents, :directory).and_return(nil)')
@@ -176,11 +186,8 @@ module Legion
 
           def strict_binding(scope:, value:)
             @bindings |= [[scope, value]]
-            @isolated &&= @fallbacks.any? { |group| scope.take(group.size) == group }
-          end
-
-          def statement(text:)
-            Prism.parse(text).value.statements.body.first
+            @isolated &&= @settings_reads.any? { |group, reads| reads.include?(:fallback) && scope.take(group.size) == group }
+            @settings_reads[scope] << :directory
           end
 
           def isolated_hook?(hook:, scope:)
@@ -203,9 +210,10 @@ module Legion
             return false unless body.is_a?(Prism::StatementsNode) && body.body.one?
 
             call = body.body.first
-            return false unless call.is_a?(Prism::CallNode) && call.name == :with_overlay && call.receiver&.slice == 'Legion::Settings'
-            return false unless call.arguments&.slice&.gsub(/\s+/, '') == 'agents:{directory:agents_dir}'
-            return false unless call.block.is_a?(Prism::BlockNode) && !call.block.parameters
+            return false unless call.is_a?(Prism::CallNode) && call.block.is_a?(Prism::BlockNode) && !call.block.parameters
+
+            overlay = statement(text: 'Legion::Settings.with_overlay(agents: { directory: agents_dir })')
+            return false unless call.copy(block: nil) in ^overlay
 
             actions = call.block.body
             actions.is_a?(Prism::StatementsNode) && actions.body.one? && actions.body.first.slice == "#{variable}.run"

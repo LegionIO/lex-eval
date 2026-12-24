@@ -55,6 +55,19 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     expect(compare(candidate: corrected.merge('spec/settings_spec.rb' => wrong_scope)).dig(:candidate, :checks, :isolated_settings)).to be(false)
   end
 
+  it 'withholds judgment when another settings stub follows the directory binding' do
+    scope = 'spec/settings_spec.rb'
+    fallback = 'before { allow(Legion::Settings).to receive(:dig).and_call_original }'
+    ordered = settings.sub('  context', "  #{fallback}\n  context")
+    repeated = ordered.sub('    it', "    #{fallback}\n    it")
+    expect(compare(candidate: corrected.merge(scope => ordered))).to include(success: true)
+    proposal = corrected.merge(scope => repeated)
+    result = compare(candidate: proposal)
+    expect(result).to include(success: false, status: :unassessed, reason: :invalid_measurement, verified: true, executed: false)
+    expect(result[:candidate]).to include(passed: false, status: :unassessed)
+    expect(compare(candidate: corrected, reference: proposal)).to include(success: false, status: :unassessed, verified: false)
+  end
+
   it 'rejects unchanged actors, removed expectations, disabled examples, broken syntax and unrelated paths' do
     fixed = corrected.fetch('spec/timer_spec.rb')
     invalid = [timer, fixed.sub('expect(actor.enabled?).to be false', 'true'), fixed.sub('it ', 'xit '), "if false\n#{fixed}\nend", 'def missing(']
@@ -91,6 +104,11 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     expect(compare(candidate: corrected.merge(scope => alternate))).to include(success: true, status: :passed)
     lost = alternate.sub('preserved.call(*keys)', 'nil')
     expect(compare(candidate: corrected.merge(scope => lost)).dig(:candidate, :checks, :isolated_settings)).to be(false)
+    [alternate.gsub('preserved', 'agents_dir'), alternate.gsub('keys', 'agents_dir')].each do |shadowed|
+      report = compare(candidate: corrected.merge(scope => shadowed))
+      expect(report).to include(success: false, status: :failed)
+      expect(report.dig(:candidate, :checks, :isolated_settings)).to be(false)
+    end
 
     before = original.merge(scope => settings.sub('and_return(agents_dir)', 'and_return(nil)'))
     ambient = corrected.merge(scope => alternate.sub('? agents_dir :', '? nil :'))
@@ -123,11 +141,18 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     end
   end
 
+  it 'leaves incompatible path encodings and binary sources unassessed' do
+    [corrected.transform_keys { |path| path.encode(Encoding::UTF_16LE) }, corrected.transform_values { |text| "#{text}\0" }].each do |candidate|
+      expect(compare(candidate: candidate)).to include(success: false, status: :unassessed, verified: true, executed: false)
+    end
+  end
+
   it 'retains the original groups, receivers, settings values and setup around each assertion' do
     file = 'spec/settings_spec.rb'
     fixed = corrected.fetch(file)
     mutations = [
       fixed.sub('directory: agents_dir', 'directory: nil'),
+      fixed.sub('|e|', '|agents_dir|').sub('e.run', 'agents_dir.run'),
       fixed.sub("let(:agents_dir) { 'test' }", ''),
       fixed.sub("let(:agents_dir) { 'test' }", "let(:agents_dir) { 'other' }"),
       fixed.sub("context 'with a directory'", "context 'with a directory', if: false"),

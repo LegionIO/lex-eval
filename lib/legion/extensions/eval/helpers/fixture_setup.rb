@@ -53,10 +53,14 @@ module Legion
             override = node.statements&.body
             return unless override&.one?
 
-            case override.first.slice
-            when 'agents_dir' then :agents_dir
-            when 'nil' then :default_directory
+            case override.first
+            when statement(text: 'agents_dir') then :agents_dir
+            when Prism::NilNode then :default_directory
             end
+          end
+
+          def statement(text:)
+            Prism.parse(text).value.statements.body.first
           end
 
           def allowance?(step:, receiver:)

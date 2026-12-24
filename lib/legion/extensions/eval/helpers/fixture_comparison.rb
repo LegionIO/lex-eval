@@ -13,14 +13,16 @@ module Legion
           def compare(before:, candidate:, reference:, **)
             original = analyze(sources: before)
             baseline = measure(files: original, original: original)
-            proposed = measure(files: analyze(sources: candidate), original: original)
+            proposal = analyze(sources: candidate)
+            proposed = measure(files: proposal, original: original)
             reviewed = measure(files: analyze(sources: reference), original: original)
             reason = control_error(baseline: baseline, reviewed: reviewed)
             proposed = proposed.merge(passed: false, status: :unassessed) if reason
+            unknown = proposal ? :invalid_measurement : :missing_candidate if proposed[:status] == :unassessed
 
             { success: proposed[:passed], status: proposed[:status], verified: reason.nil?, executed: false,
               method: 'static_fixture_checks', before: baseline, candidate: proposed, reference: reviewed,
-              reason: reason || (:missing_candidate if proposed[:status] == :unassessed) }.compact
+              reason: reason || unknown }.compact
           end
 
           private
@@ -28,16 +30,19 @@ module Legion
           def analyze(sources:)
             return unless sources.is_a?(Hash) && sources.any?
             return unless sources.all? do |path, source|
-              path.is_a?(String) && path.valid_encoding? && path.match?(%r{\Aspec/(?:[\w-]+/)*[\w-]+_spec\.rb\z}) &&
-              source.is_a?(String) && source.valid_encoding?
+              valid_text?(text: path) && path.match?(%r{\Aspec/(?:[\w-]+/)*[\w-]+_spec\.rb\z}) && valid_text?(text: source)
             end
 
             sources.transform_values { |text| Legion::Extensions::Eval::Helpers::FixtureSource.new(source: text) }
           end
 
+          def valid_text?(text:)
+            text.is_a?(String) && text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?) && !text.include?("\0")
+          end
+
           def control_error(baseline:, reviewed:)
             checks = baseline.fetch(:checks)
-            return :invalid_baseline unless checks[:examples_preserved] && !checks[:inert_actors] && !checks[:isolated_settings]
+            return :invalid_baseline unless baseline[:status] == :failed && checks[:examples_preserved] && !checks[:inert_actors] && !checks[:isolated_settings]
             return :invalid_reference unless reviewed[:passed]
 
             nil
@@ -53,9 +58,15 @@ module Legion
               inert_actors: syntax && original.all? { |path, old| files.fetch(path).actors_inert?(original: old) },
               isolated_settings: syntax && original.all? { |path, old| files.fetch(path).settings_preserved?(original: old) }
             }
-            status = checks.values.all? ? :passed : :failed
-            status = :unassessed unless present
+            status = assessment_status(present: present, files: files, checks: checks)
             { passed: status == :passed, status: status, checks: checks, source_digests: scope ? files.transform_values(&:digest) : {} }
+          end
+
+          def assessment_status(present:, files:, checks:)
+            return :unassessed unless present
+            return :unassessed if checks[:syntax] && files.values.any?(&:ambiguous?)
+
+            checks.values.all? ? :passed : :failed
           end
         end
       end
