@@ -197,8 +197,9 @@ constructor-free receivers or an inert timer factory. An absent-directory
 example must also rule out the host's default directory. Returning a nil
 setting by itself leaves that directory available to the loader.
 
-`verified` describes whether the original fails both isolation checks and
-the reviewed control passes. The comparison reports `success: true` only
+`verified` describes whether the original fails at least one isolation
+check and the reviewed control passes every check. A single timer or
+directory regression is enough. The comparison reports `success: true` only
 for a passing candidate with verified controls. A measured failure has
 status `:failed`. Missing or non-text sources, invalid controls and overlapping
 settings stubs are `:unassessed`. A hook argument or local variable named
@@ -230,6 +231,46 @@ unguarded empty-directory assertion, the report includes a
 `counterexample` with the observed input, counts and an evidence ID.
 The observation describes the host loader. It cannot change a grade,
 authorize another attempt or establish how the proposed source runs.
+
+### Verify a missing public method
+
+When a caller uses a missing method, a local reviewer can check one
+proposed repair against the real Ruby interface. First establish the
+receiver type and reproduce the failure with trusted code. Keep the
+expected method and the positive control outside the generation request.
+After the candidate is saved, select the call by its relative path,
+one-based line number and local variable or accessor name.
+
+```ruby
+path = 'lib/label.rb'
+contract = { path: path, line: 2, receiver: :label, method: String.public_instance_method(:empty?) }
+reviewer = Legion::Extensions::Eval::Client.new(public_interface: contract)
+report = reviewer.compare_fixtures(
+  before:    { path => "def blank(label)\n  label.is_empty\nend\n" },
+  candidate: { path => "def blank(label)\n  label.empty?()\nend\n" },
+  reference: { path => "def blank(label)\n  label.empty?\nend\n" }
+)
+report.fetch(:candidate).fetch(:checks)
+```
+
+Only the local constructor accepts this contract. The reviewer must
+supply a public `UnboundMethod` from a trusted class. Eval never resolves
+a class name from the proposed source, calls the method or runs the Ruby.
+The original call must use a missing member. A missing zero-argument
+accessor followed by one operation is also supported. The replacement
+must call the approved public method directly with the original arguments.
+Prism checks the argument syntax, positional count and keyword names.
+All source outside the selected call and all other files must stay intact.
+
+This check is limited to single-line statements with an ordinary dot
+receiver. Keep dynamic dispatch, forwarded arguments, blocks, native
+methods with unknown arity and behavior defects in existing methods under
+separate review. A passing result establishes a static interface match.
+Runtime behavior and deployment still require independent verification.
+
+`client.comparison_contract(method: 'static_public_interface')` returns
+the four check names and their descriptions. Use `static_fixture_checks`
+for the original five fixture checks. Unknown methods return `nil`.
 
 ## Development
 

@@ -1,33 +1,21 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/eval/helpers/fixture_source'
+require 'legion/extensions/eval/helpers/source_comparison'
 
 module Legion
   module Extensions
     module Eval
       module Helpers
-        # The same static checks run independently for each snapshot. A
-        # positive control must correct both original defects before a proposal
-        # can receive a verdict. No author, branch or expected score is an input.
+        # Either original isolation failure suffices. All checks apply to
+        # both the independent control and the proposed change.
         class FixtureComparison
+          include Legion::Extensions::Eval::Helpers::SourceComparison
+
+          METHOD = Legion::Extensions::Eval::Helpers::SourceComparison::FIXTURE
+
           def initialize(measurements: nil, **)
             @measurements = measurements
-          end
-
-          def compare(before:, candidate:, reference:, **)
-            original = analyze(sources: before)
-            baseline = measure(files: original, original: original)
-            proposal = analyze(sources: candidate)
-            proposed = measure(files: proposal, original: original)
-            reviewed = measure(files: analyze(sources: reference), original: original)
-            reason = control_error(baseline: baseline, reviewed: reviewed)
-            proposed = proposed.merge(passed: false, status: :unassessed) if reason
-            unknown = proposal ? :invalid_measurement : :missing_candidate if proposed[:status] == :unassessed
-            evidence = counterexample(files: proposal, original: original, checks: proposed[:checks]) if proposed[:status] == :failed
-
-            { success: proposed[:passed], status: proposed[:status], verified: reason.nil?, executed: false,
-              method: 'static_fixture_checks', before: baseline, candidate: proposed, reference: reviewed,
-              reason: reason || unknown, counterexample: evidence }.compact
           end
 
           private
@@ -63,13 +51,10 @@ module Legion
             sources.transform_values { |text| Legion::Extensions::Eval::Helpers::FixtureSource.new(source: text) }
           end
 
-          def valid_text?(text:)
-            text.is_a?(String) && text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?) && !text.include?("\0")
-          end
-
-          def control_error(baseline:, reviewed:)
+          def control_error(baseline:, reviewed:, **)
             checks = baseline.fetch(:checks)
-            return :invalid_baseline unless baseline[:status] == :failed && checks[:examples_preserved] && !checks[:inert_actors] && !checks[:isolated_settings]
+            return :invalid_baseline unless baseline[:status] == :failed && checks[:examples_preserved]
+            return :invalid_baseline if checks[:inert_actors] && checks[:isolated_settings]
             return :invalid_reference unless reviewed[:passed]
 
             nil

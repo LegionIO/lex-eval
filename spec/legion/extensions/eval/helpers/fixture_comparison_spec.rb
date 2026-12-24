@@ -34,6 +34,20 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     described_class.new.compare_fixtures(before: original, candidate: candidate, reference: reference)
   end
 
+  it 'recognizes a single independent timer or directory failure without weakening the positive control' do
+    { 'spec/timer_spec.rb' => :inert_actors, 'spec/settings_spec.rb' => :isolated_settings }.each do |path, criterion|
+      before = original.slice(path)
+      repaired = corrected.slice(path)
+      client = described_class.new
+      report = client.compare_fixtures(before: before, candidate: repaired, reference: repaired)
+      expect(report).to include(method: 'static_fixture_checks', success: true, status: :passed, verified: true, executed: false)
+      expect(report.dig(:before, :checks).reject { |_, result| result }.keys).to eq([criterion])
+      expect(client.compare_fixtures(before: before, candidate: before, reference: repaired)).to include(status: :failed)
+      expect(client.compare_fixtures(before: before, candidate: repaired, reference: before)).to include(status: :unassessed, reason: :invalid_reference)
+      expect(client.compare_fixtures(before: repaired, candidate: repaired, reference: repaired)).to include(status: :unassessed, reason: :invalid_baseline)
+    end
+  end
+
   context 'with independent directory measurements from a local operator' do
     let(:readings) do
       [{ host_version: '1.9.68', configured_directory: nil, default_definition_count: 0, observed_count: 0 },

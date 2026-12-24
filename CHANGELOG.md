@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.19] - 2026-12-24
+
+### Added
+
+- Check a proposed repair for a missing public method against an operator-supplied Ruby interface and independent controls. Verify the call, arguments and surrounding source without running the proposal.
+- Expose the ordered comparison criteria and descriptions to local reviewers without disclosing the expected implementation.
+
+### Fixed
+
+- Assess timer and settings failures independently. The positive control must still pass every check.
+
 ## [0.3.18] - 2026-12-24
 
 ### Fixed

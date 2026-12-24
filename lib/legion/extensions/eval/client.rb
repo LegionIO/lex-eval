@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/eval/helpers/spec_runner'
+require 'legion/extensions/eval/helpers/source_comparison'
 
 module Legion
   module Extensions
@@ -12,11 +13,16 @@ module Legion
         include Runners::Online
         include Runners::CodeReview
 
-        def initialize(db: nil, **opts)
+        def initialize(db: nil, public_interface: nil, **opts)
           @db = db
           @opts = opts
           # Only the local constructor can opt in. Job arguments never grant execution.
           @local_spec_runner = Legion::Extensions::Eval::Helpers::SpecRunner.new if opts[:trusted_specs] == true
+          return if public_interface.nil?
+
+          require 'legion/extensions/eval/helpers/public_interface_comparison'
+
+          @interface_comparison = Legion::Extensions::Eval::Helpers::PublicInterfaceComparison.new(public_interface: public_interface)
         end
 
         def technical_findings(tenant_id:, since:, limit:, **)
@@ -26,10 +32,16 @@ module Legion
         end
 
         def compare_fixtures(before:, candidate:, reference:, **)
+          return @interface_comparison.compare(before: before, candidate: candidate, reference: reference) if @interface_comparison
+
           require 'legion/extensions/eval/helpers/fixture_comparison'
 
           comparison = Legion::Extensions::Eval::Helpers::FixtureComparison.new(measurements: @opts[:fixture_measurements])
           comparison.compare(before: before, candidate: candidate, reference: reference)
+        end
+
+        def comparison_contract(method:, **)
+          Legion::Extensions::Eval::Helpers::SourceComparison.contract(method: method)
         end
       end
     end
