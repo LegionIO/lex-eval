@@ -70,6 +70,42 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     Legion::Extensions::Eval::Client.new.technical_findings(tenant_id: 'local', since: Time.now.utc - 60, limit: 10, **overrides)
   end
 
+  def recorded_issue(number:, occurred_at:)
+    source_id = "github:#{repository}:issue:#{number}"
+    issue = { source: 'github', kind: 'open_issue', state: 'OPEN', repository: repository, number: number,
+              title: 'Fixture', url: "https://github.com/#{repository}/issues/#{number}", occurred_at: occurred_at,
+              source_id: source_id, revision: occurred_at, event_id: "#{source_id}:#{occurred_at}" }
+    result = Legion::JSON.dump({ success: true, repository: repository, events: [issue] })
+    root = Legion::Data::Model::Task.create(function_id: trigger.id, tenant_id: 'local', status: 'task.completed',
+                                            function_args: Legion::JSON.dump({ repository: repository }), results: result)
+    job = Legion::Data::Model::Task.create(function_id: action.id, tenant_id: 'local', relationship_id: edge.id, parent_id: root.id,
+                                           function_args: result, status: 'task.queued', created: Time.now)
+    invocation = context.merge(task_id: job.id, parent_id: root.id)
+    judgment = findings.assess(repository: repository, events: [issue], task_id: job.id, context: invocation)
+    job.update(status: judgment.fetch(:status), results: Legion::JSON.dump(judgment))
+    judgment
+  end
+
+  it 'orders a reverse backfill by source time within the bounded task window' do
+    newest = recorded_issue(number: 8, occurred_at: '2026-10-04T00:00:00Z')
+    first = recorded_issue(number: 7, occurred_at: '2026-10-03T00:00:00Z')
+    tied = recorded_issue(number: 6, occurred_at: '2026-10-03T00:00:00Z')
+    oldest = recorded_issue(number: 5, occurred_at: '2026-10-02T00:00:00Z')
+    expect(read(limit: 2)[:findings]).to eq([newest, tied])
+    expect(read(limit: 4)[:findings]).to eq([newest, tied, first, oldest])
+
+    Legion::Settings.with_overlay(extensions: { eval: { canary: { history_limit: 2 } } }) do
+      expect(read[:findings]).to eq([tied, oldest])
+    end
+  end
+
+  it 'keeps distinct revisions and counts a duplicate event once' do
+    recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z')
+    newest = recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z')
+    prior = recorded_issue(number: 7, occurred_at: '2026-10-03T00:00:00Z')
+    expect(read[:findings]).to eq([newest, prior])
+  end
+
   it 'requires the persisted parent, target, task and exact event' do
     expect(assess).to include(status: 'task.completed', verified: true, score: 1.0)
     expect(assess(context: nil)).to include(status: 'task.skipped', verified: false)

@@ -9,7 +9,7 @@ module Legion
 
       def self.default_settings(**)
         {
-          canary: { enabled: false, history_limit: 100, title_bytes: 200 },
+          canary: { enabled: false, history_limit: 512, title_bytes: 200 },
           review: {
             spec_timeout_seconds:    30,
             spec_output_bytes:       1_048_576,

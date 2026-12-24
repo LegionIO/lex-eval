@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.18] - 2026-12-24
+
+### Fixed
+
+- Order verified GitHub findings by event time before applying the requested result limit. Keep the task receipt cutoff, bound the recent scan to 512 rows by default and omit unrelated payloads.
+
 ## [0.3.17] - 2026-12-24
 
 ### Fixed

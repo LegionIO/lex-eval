@@ -49,22 +49,34 @@ module Legion
               relation = active_relationship
               return { success: false, findings: [], reason: :inactive_relationship } unless relation
 
-              rows = Legion::Data::Model::Task.where(tenant_id: tenant_id, relationship_id: relation.id, function_id: relation[:action_id],
-                                                     status: %w[task.completed task.failed task.skipped]).exclude(results: nil)
-              # SQLite stores the task time as a wall clock. Normalize the
-              # reader's UTC cutoff before Sequel removes the offset.
-              cutoff = rows.db.timezone == :utc ? since.getutc : since.getlocal
-              rows = rows.where(Sequel.function(:coalesce, :updated, :created) >= cutoff)
-              results = rows.reverse_order(:id).limit(@policy[:history_limit]).eager(:parent).all.filter_map do |task|
+              results = recent_tasks(tenant_id: tenant_id, relation: relation, since: since).filter_map do |task|
                 expected = finding(task: task, relation: relation)
                 next unless expected && task[:status] == expected[:status] && decode(value: task[:results]) == expected
 
                 expected
               end
-              { success: true, findings: results.uniq { |item| item[:event_id] }.first(limit) }
+              # Backfill can arrive in reverse chronological order. Rank only
+              # verified task records, before applying the caller's result limit.
+              results.uniq! { |item| item.fetch(:event_id) }
+              results.sort_by! { |item| [Time.iso8601(item.fetch(:occurred_at)), item.fetch(:task_id)] }
+              { success: true, findings: results.reverse!.first([limit, @policy[:history_limit]].min) }
             end
 
             private
+
+            def recent_tasks(tenant_id:, relation:, since:)
+              fields = %i[id parent_id tenant_id function_id status cancelled_at function_args results]
+              rows = Legion::Data::Model::Task.where(tenant_id: tenant_id, relationship_id: relation.id, function_id: relation[:action_id],
+                                                     status: %w[task.completed task.failed task.skipped], cancelled_at: nil).exclude(results: nil)
+              # SQLite stores the task time as a wall clock. Normalize the
+              # reader's UTC cutoff before Sequel removes the offset.
+              cutoff = rows.db.timezone == :utc ? since.getutc : since.getlocal
+              rows = rows.where(Sequel.function(:coalesce, :updated, :created) >= cutoff)
+              parents = lambda do |tasks|
+                tasks.where(tenant_id: tenant_id, function_id: relation[:trigger_id], status: 'task.completed', cancelled_at: nil).select(*fields)
+              end
+              rows.select(*fields).reverse_order(:id).limit(@policy[:history_limit]).eager(parent: parents).all
+            end
 
             def skipped(reason:)
               { success: false, status: 'task.skipped', reason: reason, verified: false, score: nil }

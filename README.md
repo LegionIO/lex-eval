@@ -167,10 +167,13 @@ When supplied, `check_history` retains failure and recovery records for the
 same check and workflow. `issue_links` retains the observed closure and
 reopening history. Both preserve the collector's completeness flags.
 Missing or malformed history never supplies credit for an earlier result.
-`since` filters the task time. The original GitHub time remains in
-`occurred_at`. Supply the configured tenant exactly, including `nil` for
-an unpartitioned host. The `history_limit` default is 100 rows and
-`title_bytes` limits the untrusted label to 200 bytes.
+`since` filters task receipt time. The reader examines up to `history_limit`
+recent task records (512 by default). Within that window it returns findings
+newest GitHub event first, using `occurred_at` and then the task ID for ties.
+This keeps older changes collected last during backfill from displacing
+recent events at the requested `limit`. Supply the configured tenant exactly,
+including `nil` for an unpartitioned host. The `title_bytes` default limits
+the untrusted label to 200 bytes.
 
 ```ruby
 report = client.technical_findings(tenant_id: tenant_id, since: Time.now.utc - 3600, limit: 10)
