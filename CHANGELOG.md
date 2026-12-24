@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.16] - 2026-12-24
+
+### Added
+
+- Add an opt-in technical evaluation for recorded GitHub events. Verify the Tasker parent, relationship, tenant and child results before exposing findings to a local client.
+- Compare isolated Ruby fixture revisions by static analysis. No proposed source is loaded, executed or published.
+
 ## [0.3.15] - 2026-12-23
 
 ### Fixed

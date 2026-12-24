@@ -141,6 +141,54 @@ Messages, runner arguments and model output cannot opt in. If a supplied spec
 requires execution, the runner module and default client request revision
 without starting a child.
 
+## GitHub technical evaluation
+
+The optional `Eval::Canary` component handles one registered operation,
+`Legion::Extensions::Eval::Canary::Runners::Technical.evaluate_change`.
+Set `extensions.eval.canary.enabled` to `true` before host discovery and
+configure the host's `github.technical.eval` relationship. It requires the
+shared Data service and has no MCP tool. The other Eval runners retain their
+existing local policy. The component defaults to disabled.
+
+The GitHub collector supplies one public issue or merged change per task.
+Eval checks the recorded parent, tenant, function, relationship and original
+arguments before rating the required checks on that change's PR head.
+
+| Recorded evidence | Child status | Score |
+| --- | --- | --- |
+| All required checks passed | `task.completed` | 1.0 |
+| Completed checks include a failure | `task.failed` | 0.0 |
+| Open issue, absent or incomplete evidence | `task.skipped` | None |
+
+These scores describe the check results. They do not establish that the
+change solved every linked issue. The local reader rechecks the recorded
+results and returns each distinct event once within its bounded window.
+`since` filters the task time. The original GitHub time remains in
+`occurred_at`. Supply the configured tenant exactly, including `nil` for
+an unpartitioned host. The `history_limit` default is 100 rows and
+`title_bytes` limits the untrusted label to 200 bytes.
+
+```ruby
+report = client.technical_findings(tenant_id: tenant_id, since: Time.now.utc - 3600, limit: 10)
+```
+
+## Independent fixture comparison
+
+Use the local client for the isolated timer and settings regression.
+Pass three maps from approved relative paths to complete Ruby source text.
+Keep the reviewed fix separate until the candidate is final.
+
+```ruby
+comparison = client.compare_fixtures(before: original, candidate: proposed, reference: reviewed)
+comparison.fetch(:candidate).fetch(:checks)
+```
+
+The same static checks apply to all three maps. They cover file scope,
+Ruby syntax, preserving existing examples, inert actor construction and
+scoped settings. The report includes per-file digests. `verified` describes
+whether the original fails and the reviewed control passes. `executed`
+remains false. No proposal runs or receives deployment approval here.
+
 ## Development
 
 ```bash

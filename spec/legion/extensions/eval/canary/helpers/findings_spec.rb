@@ -1,0 +1,123 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'legion/extensions/eval/canary/helpers/findings'
+require 'sequel'
+
+RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
+  subject(:findings) { described_class.new }
+
+  before(:context) do
+    Sequel.extension :migration
+    @db = Sequel.sqlite
+    @original_db = Sequel::Model.db
+    Sequel::Migrator.run(@db, File.join(Gem.loaded_specs.fetch('legion-data').full_gem_path, 'lib/legion/data/migrations'))
+    Sequel::Model.db = @db
+    %w[extension runner function relationship task].each { |name| require "legion/data/models/#{name}" }
+  end
+
+  after(:context) do
+    Sequel::Model.db = @original_db
+    @db.disconnect
+  end
+
+  around do |example|
+    Legion::Settings.with_overlay(extensions: { eval: { canary: { enabled: true } } }, data: { connected: true, tenant_id: 'local' }) do
+      @db.transaction(rollback: :always, auto_savepoint: true) { example.run }
+    end
+  end
+
+  let(:repository) { 'Example/engine' }
+  let(:source) { 'Legion::Extensions::Github::Runners::TechnicalEvents' }
+  let(:target) { 'Legion::Extensions::Eval::Canary::Runners::Technical' }
+  let(:trigger) { register(extension: 'github', namespace: source, function: 'collect') }
+  let(:action) { register(extension: 'eval_canary', namespace: target, function: 'evaluate_change') }
+  let(:edge) do
+    Legion::Data::Model::Relationship.create(trigger_id: trigger.id, action_id: action.id, name: 'github.technical.eval',
+                                             relationship_type: 'technical_canary', allow_new_chains: true)
+  end
+  let(:events) do
+    source_id = "github:#{repository}:pull:3"
+    [{ source: 'github', kind: 'merged_pull_request', state: 'MERGED', repository: repository, number: 3, title: 'Fix dispatch',
+       url: "https://github.com/#{repository}/pull/3", occurred_at: '2026-12-20T12:00:00Z', closes: [2],
+       source_id: source_id, revision: 'a' * 40, head_sha: 'b' * 40, event_id: "#{source_id}:#{'a' * 40}",
+       checks: { passed: 2, failed: 0, pending: 0, skipped: 0 } }]
+  end
+  let(:parent) do
+    Legion::Data::Model::Task.create(status: 'task.completed', function_id: trigger.id, tenant_id: 'local',
+                                     function_args: Legion::JSON.dump({ repository: repository }),
+                                     results: Legion::JSON.dump({ success: true, repository: repository, events: events }))
+  end
+  let(:child) do
+    Legion::Data::Model::Task.create(status: 'task.queued', parent_id: parent.id, function_id: action.id, tenant_id: 'local',
+                                     relationship_id: edge.id, function_args: parent.results, created: Time.now)
+  end
+  let(:context) do
+    { task_id: child.id, parent_id: parent.id, tenant_id: 'local', relationship_id: edge.id, runner_class: target, function: 'evaluate_change' }
+  end
+
+  def register(extension:, namespace:, function:)
+    owner = Legion::Data::Model::Extension.create(name: extension)
+    runner = Legion::Data::Model::Runner.create(extension_id: owner.id, namespace: namespace)
+    Legion::Data::Model::Function.create(runner_id: runner.id, name: function, remote_invocable: true)
+  end
+
+  def assess(**)
+    findings.assess(repository: repository, events: events, task_id: child.id, context: context, **)
+  end
+
+  def read(**overrides)
+    Legion::Extensions::Eval::Client.new.technical_findings(tenant_id: 'local', since: Time.now.utc - 60, limit: 10, **overrides)
+  end
+
+  it 'requires the persisted parent, target, task and exact event' do
+    expect(assess).to include(status: 'task.completed', verified: true, score: 1.0)
+    expect(assess(context: nil)).to include(status: 'task.skipped', verified: false)
+    expect(assess(context: context.merge(tenant_id: 'other'))).to include(status: 'task.skipped')
+    expect(assess(events: [events.first.merge(number: 9)])).to include(status: 'task.skipped')
+    parent.update(status: 'task.failed')
+    expect(assess).to include(status: 'task.skipped')
+  end
+
+  it 'only reads matching, committed results for the configured tenant and time window' do
+    result = assess
+    expect(read[:findings]).to be_empty
+    child.update(status: result[:status], results: Legion::JSON.dump(result))
+    expect(read.fetch(:findings)).to eq([result])
+    expect(read(since: Time.now - 60)[:findings]).to eq([result])
+    expect(read(since: Time.now.utc + 60)[:findings]).to be_empty
+    expect(read(tenant_id: 'other')[:findings]).to be_empty
+    expect(read(tenant_id: nil)[:findings]).to be_empty
+    child.update(results: Legion::JSON.dump(result.merge(score: 0.2)))
+    expect(read[:findings]).to be_empty
+  end
+
+  it 'rechecks the relationship and original input each time' do
+    original = child.function_args
+    child.update(function_args: '{}')
+    expect(assess).to include(status: 'task.skipped')
+    child.update(function_args: original)
+    expect(assess[:verified]).to be(true)
+    edge.update(transformation: 'edited')
+    expect(assess).to include(status: 'task.skipped')
+    expect(read).to include(success: false, findings: [])
+  end
+
+  it 'keeps a measured negative result distinct from missing evidence' do
+    events.first[:checks][:failed] = 1
+    result = assess
+    expect(result).to include(status: 'task.failed', verified: true, score: 0.0)
+    child.update(status: result[:status], results: Legion::JSON.dump(result))
+    expect(read[:findings]).to eq([result])
+  end
+
+  it 'respects disabled operation and bounded limits' do
+    expect(read(limit: -1)).to include(success: false, findings: [])
+    Legion::Settings.with_overlay(extensions: { eval: { canary: { enabled: false } } }) do
+      expect(read).to include(success: false, findings: [], reason: :disabled)
+    end
+    Legion::Settings.with_overlay(extensions: { eval: { canary: { history_limit: 0 } } }) do
+      expect { read }.to raise_error(ArgumentError, /history_limit/)
+    end
+  end
+end
