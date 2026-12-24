@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.21] - 2026-12-24
+
+### Fixed
+
+- Honor an Eval or canary opt-out before assessing GitHub events or reading saved findings, including when the reader is already loaded.
+
 ## [0.3.20] - 2026-12-24
 
 ### Added

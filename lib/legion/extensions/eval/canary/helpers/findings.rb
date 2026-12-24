@@ -2,7 +2,7 @@
 
 require 'legion/data'
 require 'legion/json'
-require 'legion/extensions/eval/settings'
+require 'legion/extensions/eval/canary'
 require 'legion/extensions/eval/canary/helpers/technical_event'
 
 module Legion
@@ -17,9 +17,9 @@ module Legion
             include Legion::Logging::Helper
 
             def initialize(**)
-              @policy = Legion::Extensions::Eval.settings[:canary]
-              return unless @policy[:enabled] == true
+              return unless Legion::Extensions::Eval::Canary.data_required?
 
+              @policy = Legion::Extensions::Eval.settings[:canary]
               unless @policy[:history_limit].is_a?(Integer) && @policy[:history_limit].between?(1, 1000) &&
                      @policy[:title_bytes].is_a?(Integer) && @policy[:title_bytes].between?(1, 200)
                 raise ArgumentError, 'invalid eval.canary history_limit or title_bytes'
@@ -27,7 +27,7 @@ module Legion
             end
 
             def assess(repository:, events:, task_id:, context:, **)
-              return skipped(reason: 'disabled') unless @policy[:enabled] == true
+              return skipped(reason: 'disabled') unless @policy && Legion::Extensions::Eval::Canary.data_required?
               return skipped(reason: 'data_unavailable') unless Legion::Data.connected?
               return skipped(reason: 'untracked') unless context.is_a?(Hash) && task_id.is_a?(Integer) && context[:task_id] == task_id
 
@@ -42,7 +42,7 @@ module Legion
             end
 
             def read(tenant_id:, since:, limit:, independent_only: false, **)
-              return { success: false, findings: [], reason: :disabled } unless @policy[:enabled] == true
+              return { success: false, findings: [], reason: :disabled } unless @policy && Legion::Extensions::Eval::Canary.data_required?
               return { success: false, findings: [], reason: :data_unavailable } unless Legion::Data.connected?
               unless [true, false].include?(independent_only) && valid_scope?(tenant_id: tenant_id, since: since, limit: limit)
                 return { success: false, findings: [], reason: :invalid_scope }

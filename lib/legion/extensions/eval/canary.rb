@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/eval/settings'
+
 module Legion
   module Extensions
     module Eval
@@ -10,8 +12,12 @@ module Legion
 
         def self.remote_invocable?(**) = true
         def self.mcp_tools?(**) = false
-        # The opt-in job reads the host's existing task and relationship models.
-        def self.data_required?(**) = Legion::Extensions::Eval.settings[:canary][:enabled] == true
+
+        # The parent has no default switch. Only the canary requires an explicit opt-in.
+        def self.data_required?(**)
+          config = Legion::Extensions::Eval.settings
+          config.is_a?(Hash) && config.fetch(:enabled, true) == true && config[:canary].is_a?(Hash) && config[:canary][:enabled] == true
+        end
       end
     end
   end

@@ -150,6 +150,11 @@ configure the host's `github.technical.eval` relationship. It requires the
 shared Data service and has no MCP tool. The other Eval runners retain their
 existing local policy. The component defaults to disabled.
 
+The parent `extensions.eval.enabled` switch may be omitted. Setting it to
+`false` overrides the canary opt-in. Disabling either switch skips assessment
+with `task.skipped` and returns `{ success: false, findings: [], reason: :disabled }`
+from `technical_findings` before accessing Data or checking origin.
+
 The GitHub collector supplies one public issue or merged change per task.
 Eval checks the recorded parent, tenant, function, relationship and original
 arguments before rating the required checks on that change's PR head.

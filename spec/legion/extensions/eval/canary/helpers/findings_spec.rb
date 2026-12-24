@@ -260,11 +260,36 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     expect(read(independent_only: true)[:findings]).to eq([result])
   end
 
-  it 'respects disabled operation and bounded limits' do
-    expect(read(limit: -1)).to include(success: false, findings: [])
-    Legion::Settings.with_overlay(extensions: { eval: { canary: { enabled: false } } }) do
-      expect(read).to include(success: false, findings: [], reason: :disabled)
+  {
+    'Eval'               => { enabled: false },
+    'the canary'         => { canary: { enabled: false } },
+    'the Eval section'   => false,
+    'the canary section' => { canary: false }
+  }.each do |name, config|
+    it "skips assessment and reads without consulting Data when #{name} is disabled" do
+      recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z')
+      expect(assess[:verified]).to be(true)
+      expect(read(independent_only: true)[:findings].size).to eq(1)
+      expect(Legion::Extensions::Eval::Canary.data_required?).to be(true)
+      allow(Legion::Data).to receive(:connected?).and_call_original
+      allow(reader).to receive(:read).and_call_original
+
+      Legion::Settings.with_overlay(extensions: { eval: config }) do
+        expect(assess).to eq(success: false, status: 'task.skipped', reason: 'disabled', verified: false, score: nil)
+        disabled = { success: false, findings: [], reason: :disabled }
+        expect(findings.read(tenant_id: 'local', since: Time.now.utc - 60, limit: 10)).to eq(disabled)
+        expect(read).to eq(disabled)
+        expect(read(independent_only: true)).to eq(disabled)
+        expect(Legion::Extensions::Eval::Canary.data_required?).to be(false)
+      end
+      expect(Legion::Data).not_to have_received(:connected?)
+      expect(reader).not_to have_received(:read)
+      expect(read(independent_only: true)[:findings].size).to eq(1)
     end
+  end
+
+  it 'respects bounded limits' do
+    expect(read(limit: -1)).to include(success: false, findings: [])
     Legion::Settings.with_overlay(extensions: { eval: { canary: { history_limit: 0 } } }) do
       expect { read }.to raise_error(ArgumentError, /history_limit/)
     end
