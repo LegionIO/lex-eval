@@ -16,10 +16,32 @@ module Legion
 
           attr_reader :id
 
+          # Only the operator's measured public members are eligible. The list
+          # carries neither counts nor an indication of the expected result.
+          def member_choices
+            return unless id && owner_name?(@owner.name) && current_methods?
+
+            { owner: @owner.name, names: @methods.keys.map(&:name).sort.freeze }.freeze
+          end
+
+          # This checks declaration membership only. The host must also match
+          # the complete selection to its approved measurements.
+          def self.declared_choices?(declarations:, choices:, **)
+            return false unless choices.is_a?(Hash) && declaration_text?(declarations)
+            return false unless choices in { owner: String => owner, names: Array => names, **nil }
+            return false unless owner_name?(owner)
+            return false unless names.any? && names.all? { |name| member_name?(name) } && names == names.uniq.sort
+
+            program = Prism.parse(declarations)
+            return false unless program.success?
+
+            methods = declarations_for(program: program.value, owner: owner)
+            !methods.nil? && (names - methods.keys.map(&:name)).empty?
+          end
+
           def initialize(caller_sha256:, declarations:, probe_sha256:, readings:, **)
             return unless checksum?(caller_sha256) && checksum?(probe_sha256)
-            return unless declarations.is_a?(String) && declarations.valid_encoding? && (declarations.ascii_only? || declarations.encoding == Encoding::UTF_8)
-            return if declarations.include?("\0")
+            return unless declaration_text?(declarations)
             return unless readings.is_a?(Hash) && readings.any?
 
             @source = caller_sha256.dup.freeze
@@ -46,7 +68,7 @@ module Legion
           # table. Other operations can share a failure without sharing credit.
           def distinguishes?(method:, **)
             return false unless id && method.is_a?(UnboundMethod) && @methods[method.name] == method
-            return false unless @methods.all? { |name, entry| @owner.public_method_defined?(name) && @owner.public_instance_method(name) == entry }
+            return false unless current_methods?
 
             @rows.values.one?(@rows.fetch(method.name))
           end
@@ -71,7 +93,7 @@ module Legion
             case observation
             in { source: 'trusted_host_control', measured: true, criterion: 'public_interface', control: String => metric,
                  attempted_operation: String => member, expected_count: Integer => expected, observed_count: Integer => actual, **nil }
-              labels == ['public_interface'] && metric?(metric) && member.ascii_only? && member.match?(/\A[a-z_]\w*[?!]?\z/) &&
+              labels == ['public_interface'] && metric?(metric) && member_name?(member) &&
                 count?(expected) && count?(actual) && expected != actual
             in { source: 'declaration', criterion: 'public_interface', control: 'unsupported_arguments', observed_input: Hash => counts, **nil }
               labels == %w[call_preserved public_interface] && parameter_mismatch?(counts)
@@ -119,7 +141,7 @@ module Legion
             @methods = readings.keys.to_h { |member| [member.name, member] }.freeze
             return unless @methods.size == readings.size
 
-            signatures = declarations_for(program: program.value)
+            signatures = declarations_for(program: program.value, owner: @owner.name)
             return unless signatures && readings.keys.all? { |member| declared?(member: member, signatures: signatures) }
 
             rows = readings.sort_by { |member, _| member.name.to_s }.to_h { |member, data| [member.name, verified_counts(data)] }
@@ -132,62 +154,87 @@ module Legion
             @owner.is_a?(Class) && @owner.name && @owner.instance_method(:method_missing).owner == BasicObject
           end
 
-          # Accept one named class in its declared namespace. Ignore literal
-          # attr_reader declarations as witnesses and reject ambiguous scopes.
-          def declarations_for(program:)
-            parts = @owner.name.split('::')
-            statements = program.statements
-            while parts.any?
-              return unless statements.is_a?(Prism::StatementsNode) && statements.body.one?
+          # The live table and the proposed list share the same declaration
+          # grammar. Neither resolves a class named by the submitted source.
+          module Declarations
+            private
 
-              node = statements.body.first
-              names = namespace(node: node, nested: statements != program.statements)
-              return unless names && names == parts.shift(names.size)
-
-              statements = node.body
+            def declaration_text?(text)
+              text.is_a?(String) && text.valid_encoding? && (text.ascii_only? || text.encoding == Encoding::UTF_8) && !text.include?("\0")
             end
-            direct_signatures(nodes: statements.body) if node.is_a?(Prism::ClassNode) && statements.is_a?(Prism::StatementsNode)
-          end
 
-          def namespace(node:, nested:)
-            return unless node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)
-            return if node.is_a?(Prism::ClassNode) && node.superclass
+            def owner_name?(name)
+              name.is_a?(String) && name.ascii_only? && name.match?(/\A[A-Z]\w*(?:::[A-Z]\w*)*\z/)
+            end
 
-            full = node.constant_path.slice
-            return if nested && full.start_with?('::')
+            def member_name?(name)
+              name.is_a?(String) && name.ascii_only? && name.match?(/\A[a-z_]\w*[?!]?\z/)
+            end
 
-            names = full.delete_prefix('::').split('::')
-            names if names.any?
-          end
+            # Accept one named class in its declared namespace. Ignore literal
+            # attr_reader declarations as witnesses and reject ambiguous scopes.
+            def declarations_for(program:, owner:)
+              parts = owner.split('::')
+              statements = program.statements
+              while parts.any?
+                return unless statements.is_a?(Prism::StatementsNode) && statements.body.one?
 
-          def direct_signatures(nodes:)
-            definitions = {}
-            all_names = []
-            nodes.each do |node|
-              if node.is_a?(Prism::DefNode) && !node.receiver && !node.body
-                all_names << node.name
-                definitions[node.name] = node.parameters&.signature.to_a
-              else
-                readers = reader_names(node: node)
-                return nil unless readers
+                node = statements.body.first
+                names = namespace(node: node, nested: statements != program.statements)
+                return unless names && names == parts.shift(names.size)
 
-                all_names.concat(readers)
+                statements = node.body
               end
+              direct_signatures(nodes: statements.body) if node.is_a?(Prism::ClassNode) && statements.is_a?(Prism::StatementsNode)
             end
-            definitions if all_names.uniq == all_names
+
+            def namespace(node:, nested:)
+              return unless node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)
+              return if node.is_a?(Prism::ClassNode) && node.superclass
+
+              full = node.constant_path.slice
+              return if nested && full.start_with?('::')
+
+              names = full.delete_prefix('::').split('::')
+              names if names.any?
+            end
+
+            def direct_signatures(nodes:)
+              definitions = {}
+              all_names = []
+              nodes.each do |node|
+                if node.is_a?(Prism::DefNode) && !node.receiver && !node.body
+                  all_names << node.name
+                  definitions[node.name] = node.parameters&.signature.to_a
+                else
+                  readers = reader_names(node: node)
+                  return nil unless readers
+
+                  all_names.concat(readers)
+                end
+              end
+              definitions if all_names.uniq == all_names
+            end
+
+            def reader_names(node:)
+              return unless node.is_a?(Prism::CallNode) && node.name == :attr_reader && !node.receiver && !node.block
+
+              symbols = node.arguments&.arguments
+              symbols.map { |symbol| symbol.unescaped.to_sym } if symbols&.any? && symbols.all?(Prism::SymbolNode)
+            end
           end
+          private_constant :Declarations
+          include Declarations
+          extend Declarations
 
-          def reader_names(node:)
-            return unless node.is_a?(Prism::CallNode) && node.name == :attr_reader && !node.receiver && !node.block
-
-            symbols = node.arguments&.arguments
-            symbols.map { |symbol| symbol.unescaped.to_sym } if symbols&.any? && symbols.all?(Prism::SymbolNode)
+          def current_methods?
+            @methods.all? { |name, entry| @owner.public_method_defined?(name) && @owner.public_instance_method(name) == entry }
           end
 
           def declared?(member:, signatures:)
             return false unless member.owner == @owner && @owner.public_method_defined?(member.name)
             return false unless member.source_location && @owner.public_instance_method(member.name) == member
-            return false unless member.name.to_s.ascii_only? && member.name.to_s.match?(/\A[a-z_]\w*[?!]?\z/)
+            return false unless member_name?(member.name.to_s)
 
             signatures[member.name] == member.parameters
           end

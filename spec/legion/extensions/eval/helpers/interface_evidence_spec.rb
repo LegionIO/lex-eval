@@ -58,6 +58,101 @@ RSpec.describe Legion::Extensions::Eval::Helpers::InterfaceEvidence do
     report.dig(:counterexample, :observation)
   end
 
+  describe 'declared method choices' do
+    let(:selection) { { owner: 'ObservedFixture', names: %w[emit record] } }
+    let(:observations) { readings.select { |method, _| %i[emit record].include?(method.name) } }
+    let(:measured) { described_class.new(**attributes, readings: observations.to_a.reverse.to_h) }
+
+    def declared?(choices: selection, text: declarations)
+      described_class.declared_choices?(declarations: text, choices: choices)
+    end
+
+    it 'lists only measured operations in stable order without identifying a result' do
+      expect(measured.member_choices).to eq(selection)
+      expect(measured.member_choices).to be_frozen
+      expect(measured.member_choices[:names]).to be_frozen
+      expect(declared?(choices: measured.member_choices)).to be(true)
+      expect(declared?(choices: selection.merge(names: ['emit']))).to be(true)
+      expect(selection.merge(names: ['emit'])).not_to eq(measured.member_choices)
+      expect(described_class.new(**attributes, readings: observations).id).to eq(measured.id)
+      expect(described_class.new(**attributes, readings: {}).member_choices).to be_nil
+    end
+
+    it 'checks the declared owner without resolving or loading it' do
+      owner_name = 'UnloadedWitness::Sink'
+      entry = selection.merge(owner: owner_name)
+      body = declarations.sub('ObservedFixture', 'Sink')
+      expect(Object.const_defined?(:UnloadedWitness, false)).to be(false)
+      expect(declared?(choices: entry, text: "module UnloadedWitness\n#{body}\nend")).to be(true)
+      expect(declared?(choices: entry, text: declarations.sub('ObservedFixture', owner_name))).to be(true)
+      expect(declared?(choices: selection, text: "module UnloadedWitness\n#{body}\nend")).to be(false)
+      expect(Object.const_defined?(:UnloadedWitness, false)).to be(false)
+    end
+
+    it 'rejects inherited and mixed methods even when their names match the file' do
+      child = stub_const('ChildWitness', Class.new(owner) do
+        def record(value, note = nil, level:, priority: 0) = raise("unexpected #{value} #{note} #{level} #{priority}")
+      end)
+      inputs = observations.to_h { |method, values| [child.public_instance_method(method.name), values] }
+      source = declarations.sub('ObservedFixture', 'ChildWitness')
+      expect(described_class.new(**attributes, readings: inputs, declarations: source).member_choices).to be_nil
+      expect(described_class.new(**attributes, readings: observations, declarations: source).member_choices).to be_nil
+      expect(described_class.new(**attributes, readings:     observations,
+                                               declarations: declarations.sub('emit(value', 'emit(other')).member_choices).to be_nil
+    end
+
+    it 'does not expose an owner that the declaration contract cannot represent' do
+      fixture = stub_const('Métrique', Class.new do
+        def emit = raise('unexpected invocation')
+      end)
+      text = "class Métrique\n  def emit; end\nend"
+      rows = { fixture.public_instance_method(:emit) => { submitted: 1 } }
+      table = described_class.new(**attributes, declarations: text, readings: rows)
+      expect(table.id).not_to be_nil
+      expect(table.member_choices).to be_nil
+    end
+
+    it 'withdraws the choices when a measured method becomes private' do
+      expect(measured.member_choices).to eq(selection)
+      owner.send(:private, :record)
+      expect(measured.member_choices).to be_nil
+    end
+
+    it 'withdraws a stale table even when the replacement still has the same signature' do
+      expect(measured.member_choices).to eq(selection)
+      owner.define_method(:emit) { |value, note = nil, level:, priority: 0| raise "unexpected #{value} #{note} #{level} #{priority}" }
+      expect(measured.member_choices).to be_nil
+    end
+
+    it 'rejects malformed and ambiguous declarations without running any supplied code' do
+      invalid = [nil, 17, '', 'class ObservedFixture', "#{declarations}\0", declarations.encode(Encoding::UTF_16),
+                 "\xFF".b.force_encoding(Encoding::UTF_8), "#{declarations}\n#{declarations}",
+                 declarations.sub('  def emit', "  attr_reader :emit\n  def emit"),
+                 declarations.sub('  def emit', "  private\n  def emit"),
+                 declarations.sub('  def emit', '  def self.emit'),
+                 declarations.sub('ObservedFixture', 'ObservedFixture < Parent'),
+                 declarations.sub('  def emit', "  raise 'never run'\n  def emit"),
+                 declarations.sub('  def emit', "  def emit; end\n  def emit")]
+      invalid.each { |source| expect(declared?(text: source)).to be(false) }
+    end
+
+    it 'refuses unknown fields, invalid names, missing members and out-of-order lists' do
+      invalid = [nil, [], { owner: 'ObservedFixture' }, { 'owner' => 'ObservedFixture', 'names' => ['emit'] },
+                 selection.merge(expected: 'emit'), selection.merge(owner: '::ObservedFixture'),
+                 selection.merge(owner: 'ObservedFixture::'), selection.merge(owner: :ObservedFixture),
+                 selection.merge(owner: 'OtherFixture'), selection.merge(names: []), selection.merge(names: 'emit'),
+                 selection.merge(names: ['emit', nil]), selection.merge(names: %w[emit emit]),
+                 selection.merge(names: %w[record emit]), selection.merge(names: %w[emit missing])]
+      invalid.each { |choices| expect(declared?(choices: choices)).to be(false) }
+      readers = declarations.sub('  def emit', "  attr_reader :size\n  def emit")
+      expect(declared?(text: readers, choices: selection.merge(names: ['size']))).to be(false)
+      %w[emit= [] + Émettre].each do |name|
+        text = "class ObservedFixture\n  def #{name}(value)\n  end\nend"
+        expect(declared?(text: text, choices: selection.merge(names: [name]))).to be(false)
+      end
+    end
+  end
+
   it 'uses the approved metric with no limits based on its domain' do
     report = compare
     expect(report.except(:counterexample)).to eq(compare(measured: nil))

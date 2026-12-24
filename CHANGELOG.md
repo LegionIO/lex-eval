@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.24] - 2026-12-24
+
+### Added
+
+- Offer the measured public method names and their owner for an optional method-only repair. Validate a proposed list against the approved Ruby declarations without loading the named class or revealing measurements.
+
 ## [0.3.23] - 2026-12-24
 
 ### Added

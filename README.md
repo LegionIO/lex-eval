@@ -323,6 +323,27 @@ does not change the public rubric, control identity or permission to run.
 the four check names and their descriptions. Use `static_fixture_checks`
 for the original five fixture checks. Unknown methods return `nil`.
 
+### Offer a measured method list
+
+Eval 0.3.24 adds an opt-in preview for callers that restrict a repair to
+one method name. `evidence.member_choices` returns the loaded class name
+and the sorted names of its measured public methods. It returns `nil` for
+invalid evidence or a method that has been replaced or hidden. Counts,
+metric labels and the expected result stay with the reviewer.
+
+```ruby
+table = Legion::Extensions::Eval::Helpers::InterfaceEvidence
+choices = evidence.member_choices
+raise 'Unsupported declaration' unless table.declared_choices?(declarations: declaration_bytes, choices: choices)
+```
+
+The declaration check reads source with Prism without loading the class
+or executing a method. It checks a nonempty, sorted list of distinct names
+against one named class. A declared subset can pass this check. Before
+admission and grading, the host must independently match the entire list
+against the approved measurements and verify the evidence ID. Listing a
+name does not authorize a change or prove an outcome.
+
 ### Measure a supported call with the wrong behavior
 
 Eval 0.3.23 adds a separate local comparison for a direct, declared call
