@@ -54,6 +54,16 @@ module Legion
         def comparison_contract(method:, **)
           Legion::Extensions::Eval::Helpers::SourceComparison.contract(method: method)
         end
+
+        # Local only. The operator owns the file and pins its exact bytes before
+        # admission. A proposed edit is never an input to this decision.
+        def measurement_control(document:, case_id:, sources:, location:, choices:, measurement_id:, **)
+          require 'legion/extensions/eval/helpers/measurement_control'
+
+          Legion::Extensions::Eval::Helpers::MeasurementControl.resolve(
+            document: document, case_id: case_id, sources: sources, location: location, choices: choices, measurement_id: measurement_id
+          )
+        end
       end
     end
   end

@@ -144,6 +144,7 @@ module Legion
             range = call.location
             {
               member:       member.name,
+              message_loc:  member.message_loc,
               receiver:     member.receiver.type,
               direct:       member.equal?(call),
               arguments:    call.arguments,

@@ -73,6 +73,14 @@ module Legion
             @rows.values.one?(@rows.fetch(method.name))
           end
 
+          def matching_member(expected:, **)
+            return unless id
+
+            name = @rows.key(verified_counts(expected))
+            member = @methods[name]
+            member if distinguishes?(method: member)
+          end
+
           def discrepancy(expected:, attempted:, **)
             return if expected == attempted
 

@@ -33,6 +33,27 @@ module Legion
             counts ? report.merge(measures: counts) : report
           end
 
+          # A trusted control changes exactly one operation in the original
+          # source. Check the complete file against the operator's independent
+          # fingerprint and reuse the same negative and positive controls.
+          def approved_reference(before:, reference_sha256:, members:, **)
+            original = analyze(sources: before)
+            return unless original&.dig(:site, :direct) && trusted?
+
+            shape = arguments(site: original[:site])
+            return unless shape && members.all? { |member| accepted?(shape: shape, member: member) }
+
+            location = original[:site][:message_loc]
+            caller = before.fetch(@path)
+            changed = caller.byteslice(0...location.start_offset) + @method.name.to_s + caller.byteslice(location.end_offset..)
+            return unless Digest::SHA256.hexdigest(changed) == reference_sha256
+
+            reference = before.merge(@path => changed.freeze).freeze
+            baseline = measure(files: original, original: original)
+            reviewed = measure(files: analyze(sources: reference), original: original)
+            reference unless control_error(baseline: baseline, reviewed: reviewed)
+          end
+
           private
 
           def measure(files:, original:)

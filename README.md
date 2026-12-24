@@ -392,6 +392,48 @@ When restoring reports, validate their shape with
 check each receipt against its approved evidence ID and candidate.
 Counts alone cannot authenticate a receipt or award credit.
 
+### Restore independent measurements for a local review
+
+Eval 0.3.26 lets a trusted operator prepare the controls before an attempt.
+The local reviewer pins the exact document bytes and case separately from
+the proposed edit. Check that approval on every read. Keep the document,
+returned control and reference outside the model input and task output.
+
+The document has six fields. Use a separate set of observations for each
+profile, measured on the trusted implementation before seeing a proposal.
+
+| Field | Required value |
+| --- | --- |
+| `case_id` | Identity of the approved original task |
+| `receiver` | Ruby receiver name at the approved call site |
+| `implementation_sha256` | SHA-256 of the single local Ruby file defining the measured public methods |
+| `reference_sha256` | SHA-256 of the complete independently reviewed caller after the one permitted method change |
+| `primary` | Original `probe_sha256`, required counts under `expected` and measured counts by operation under `readings` |
+| `held_out` | A distinct probe digest and the same three fields for the independent check |
+
+Each profile covers every approved operation, including the original.
+All operations in a profile must report exactly its declared metrics.
+Both profiles must independently identify the same unique result. The
+original must fail. The reviewer supplies the approved public method
+list and the primary evidence ID from the original measurement.
+
+```ruby
+control = Legion::Extensions::Eval::Client.new.measurement_control(
+  document: Legion::JSON.load(approved_bytes), case_id: case_id,
+  sources: original, location: location, choices: evidence.member_choices,
+  measurement_id: evidence.id
+)
+```
+
+An unavailable or conflicting control returns `nil`. Keep the case
+unassessed. Otherwise pass `control.public_interface` and
+`control.fixture_measurements` to the measured client above, then use
+`control.reference` with `compare_fixtures`. Only an already loaded class
+whose public signatures match the approved declarations can qualify.
+Eval never loads the submitted source or invokes any selected operation.
+The operator remains responsible for authentic observations and a
+representative independent check.
+
 ## Development
 
 ```bash

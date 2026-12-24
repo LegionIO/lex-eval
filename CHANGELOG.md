@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.26] - 2026-12-24
+
+### Added
+
+- Let a local reviewer restore a measured comparison from preapproved primary and held-out observations. Require one shared result, the exact loaded implementation and a verified original failure before returning the private reference. No proposed operation runs during review.
+
 ## [0.3.25] - 2026-12-24
 
 ### Added
