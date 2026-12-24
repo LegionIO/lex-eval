@@ -7,6 +7,10 @@
 - Order verified GitHub findings by event time before applying the requested result limit. Keep the task receipt cutoff, bound the recent scan to 512 rows by default and omit unrelated payloads.
 - Check that directory isolation uses the fixture method. Leave overlapping settings stubs and non-text proposals unassessed.
 
+### Added
+
+- Let a local operator attach a measured directory counterexample to a matching failed comparison. Independent host readings cannot alter a verdict or execute a proposal.
+
 ## [0.3.17] - 2026-12-24
 
 ### Fixed

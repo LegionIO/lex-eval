@@ -10,6 +10,10 @@ module Legion
         # positive control must correct both original defects before a proposal
         # can receive a verdict. No author, branch or expected score is an input.
         class FixtureComparison
+          def initialize(measurements: nil, **)
+            @measurements = measurements
+          end
+
           def compare(before:, candidate:, reference:, **)
             original = analyze(sources: before)
             baseline = measure(files: original, original: original)
@@ -19,13 +23,36 @@ module Legion
             reason = control_error(baseline: baseline, reviewed: reviewed)
             proposed = proposed.merge(passed: false, status: :unassessed) if reason
             unknown = proposal ? :invalid_measurement : :missing_candidate if proposed[:status] == :unassessed
+            evidence = counterexample(files: proposal, original: original, checks: proposed[:checks]) if proposed[:status] == :failed
 
             { success: proposed[:passed], status: proposed[:status], verified: reason.nil?, executed: false,
               method: 'static_fixture_checks', before: baseline, candidate: proposed, reference: reviewed,
-              reason: reason || unknown }.compact
+              reason: reason || unknown, counterexample: evidence }.compact
           end
 
           private
+
+          # Only a trusted local operator supplies these independent host
+          # readings. They can explain an existing failure, never assign a grade.
+          def counterexample(files:, original:, checks:)
+            return unless @measurements.is_a?(Array) && @measurements.size == 2 && @measurements.all?(Hash)
+            return unless checks.except(:isolated_settings).values.all?
+
+            failures = files.filter_map { |path, source| source.settings_failure(original: original.fetch(path)) }
+            return unless failures == [:missing_agents_default_present]
+
+            empty, populated = @measurements
+            version = empty[:host_version]
+            return unless version.is_a?(String) && version.ascii_only? && version.match?(/\A\d+\.\d+\.\d+\z/)
+            return unless @measurements.each_with_index.all? do |row, count|
+              row.eql?({ host_version: version, configured_directory: nil, default_definition_count: count, observed_count: count })
+            end
+
+            { criterion: 'isolated_settings', control: failures.first.to_s, baseline_count: empty[:observed_count],
+              observed_input: populated.slice(:configured_directory, :default_definition_count),
+              expected_count: empty[:observed_count], observed_count: populated[:observed_count], measured: true,
+              source: 'trusted_host_control', evidence_id: "legionio:#{version}:#{failures.first}:v1" }
+          end
 
           def analyze(sources:)
             return unless sources.is_a?(Hash) && sources.any?
@@ -56,7 +83,7 @@ module Legion
               scope: scope, syntax: syntax,
               examples_preserved: syntax && original.all? { |path, old| files.fetch(path).preserved?(original: old) },
               inert_actors: syntax && original.all? { |path, old| files.fetch(path).actors_inert?(original: old) },
-              isolated_settings: syntax && original.all? { |path, old| files.fetch(path).settings_preserved?(original: old) }
+              isolated_settings: syntax && original.all? { |path, old| files.fetch(path).settings_failure(original: old).nil? }
             }
             status = assessment_status(present: present, files: files, checks: checks)
             { passed: status == :passed, status: status, checks: checks, source_digests: scope ? files.transform_values(&:digest) : {} }

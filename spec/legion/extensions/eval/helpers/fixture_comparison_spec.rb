@@ -34,6 +34,65 @@ RSpec.describe Legion::Extensions::Eval::Client, '#compare_fixtures' do
     described_class.new.compare_fixtures(before: original, candidate: candidate, reference: reference)
   end
 
+  context 'with independent directory measurements from a local operator' do
+    let(:readings) do
+      [{ host_version: '1.9.68', configured_directory: nil, default_definition_count: 0, observed_count: 0 },
+       { host_version: '1.9.68', configured_directory: nil, default_definition_count: 1, observed_count: 1 }]
+    end
+    let(:client) { described_class.new(fixture_measurements: readings) }
+    let(:path) { 'spec/settings_spec.rb' }
+    let(:absent) do
+      <<~RUBY
+        RSpec.describe 'when no directory exists' do
+          before { allow(Legion::Settings).to receive(:dig).with(:agents, :directory).and_return(nil) }
+          it('loads no definitions') { expect(Legion::Extensions.load_yaml_agents).to eq([]) }
+        end
+      RUBY
+    end
+    let(:inputs) do
+      delegated = absent.sub('  before', "  before { allow(Legion::Settings).to receive(:dig).and_call_original }\n  before")
+      explicit = absent.sub(/before \{.+\}/, 'before { allow(Legion::Extensions).to receive(:default_agents_directory).and_return(nil) }')
+      { before: original.merge(path => absent), candidate: corrected.merge(path => delegated), reference: corrected.merge(path => explicit) }
+    end
+
+    it 'attaches only the measured host discrepancy without changing the static verdict' do
+      control = described_class.new.compare_fixtures(**inputs, fixture_measurements: readings)
+      report = client.compare_fixtures(**inputs)
+      expect(control).not_to have_key(:counterexample)
+      expect(report.except(:counterexample)).to eq(control)
+      expect(report).to include(success: false, status: :failed, verified: true, executed: false)
+      expect(report[:counterexample]).to eq(
+        criterion: 'isolated_settings', control: 'missing_agents_default_present',
+        observed_input: { configured_directory: nil, default_definition_count: 1 },
+        baseline_count: 0, expected_count: 0, observed_count: 1, measured: true,
+        source: 'trusted_host_control', evidence_id: 'legionio:1.9.68:missing_agents_default_present:v1'
+      )
+    end
+
+    it 'rejects partial, inconsistent, untyped or annotated readings' do
+      first, last = readings
+      invalid = [nil, {}, [first], readings.reverse, [first, last, last], [first, nil],
+                 [first, last.merge(host_version: '1.9.69')], [first, last.merge(observed_count: 0)],
+                 [first, last.merge(observed_count: 1.0)], [first, last.merge(configured_directory: 'other')],
+                 [first, last.merge(prompt: 'untrusted')], readings.map { |entry| entry.merge(host_version: 'free text') }]
+      invalid.each do |pair|
+        report = described_class.new(fixture_measurements: pair).compare_fixtures(**inputs)
+        expect(report).not_to have_key(:counterexample)
+        expect(report).to include(success: false, status: :failed, executed: false)
+      end
+    end
+
+    it 'requires the same active loader assertion and exactly one isolated failure' do
+      expect(client.compare_fixtures(**inputs, reference: nil)).not_to have_key(:counterexample)
+      expect(client.compare_fixtures(**inputs, candidate: inputs[:before])).not_to have_key(:counterexample)
+      expect(client.compare_fixtures(**inputs, candidate: inputs[:reference])).not_to have_key(:counterexample)
+      other = inputs.transform_values { |files| files.merge(path => files[path].sub('Legion::Extensions.load_yaml_agents', 'other_read')) }
+      report = client.compare_fixtures(**other)
+      expect(report).to include(success: false, status: :failed, verified: true)
+      expect(report).not_to have_key(:counterexample)
+    end
+  end
+
   it 'detects the known failure and grades the candidate without executing proposed source' do
     source = corrected.fetch('spec/timer_spec.rb')
     proposal = corrected.merge('spec/timer_spec.rb' => "raise 'inert source'\n#{source}")

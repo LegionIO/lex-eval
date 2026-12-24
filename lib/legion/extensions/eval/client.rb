@@ -28,7 +28,8 @@ module Legion
         def compare_fixtures(before:, candidate:, reference:, **)
           require 'legion/extensions/eval/helpers/fixture_comparison'
 
-          Legion::Extensions::Eval::Helpers::FixtureComparison.new.compare(before: before, candidate: candidate, reference: reference)
+          comparison = Legion::Extensions::Eval::Helpers::FixtureComparison.new(measurements: @opts[:fixture_measurements])
+          comparison.compare(before: before, candidate: candidate, reference: reference)
         end
       end
     end

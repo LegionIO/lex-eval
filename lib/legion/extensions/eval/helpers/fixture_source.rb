@@ -27,6 +27,7 @@ module Legion
             @bindings = []
             @settings_reads = Hash.new { |reads, scope| reads[scope] = [] }
             @default_directories = []
+            @empty_loads = []
             @resets = []
             @isolated = true
             program = Prism.parse(source)
@@ -47,10 +48,14 @@ module Legion
             end
           end
 
-          def settings_preserved?(original:, **)
-            absent = bindings.filter_map { |scope, directory| scope if directory.nil? }
-            @isolated && !ambiguous? && bindings == original.bindings && (absent - @default_directories).empty? &&
-              @resets.all? { |group| bindings.all? { |scope, _| scope.take(group.size) == group } }
+          def settings_failure(original:, **)
+            return :unsupported unless @isolated && !ambiguous? && bindings == original.bindings
+            return :unsupported unless @resets.all? { |group| bindings.all? { |scope, _| scope.take(group.size) == group } }
+
+            ambient = bindings.filter_map { |scope, directory| scope if directory.nil? } - @default_directories
+            return if ambient.empty?
+
+            ambient.one? && @empty_loads.include?(ambient.first) ? :missing_agents_default_present : :unsupported
           end
 
           # A broad default may precede the scoped read. Do not guess which
@@ -122,6 +127,7 @@ module Legion
                 call.receiver.is_a?(Prism::CallNode) && call.receiver.name == :expect
             end
             @examples += 1 if assertion
+            @empty_loads << scope if node.block.is_a?(Prism::BlockNode) && node.block.body&.slice == 'expect(Legion::Extensions.load_yaml_agents).to eq([])'
             return unless @timer_scopes.any? { |group| scope.take(group.size) == group }
 
             @unguarded.delete_if { |position| (node.location.start_offset...node.location.end_offset).cover?(position) }

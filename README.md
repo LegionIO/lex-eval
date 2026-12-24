@@ -207,6 +207,30 @@ This is a conservative check for the supported fixture patterns. It
 cannot establish runtime correctness. `executed` remains false and no
 proposal receives deployment approval.
 
+### Attach an independent host observation
+
+Only a local operator can supply `fixture_measurements` when constructing
+the client. Use trusted readings from two fresh, isolated instances of the
+same host version. Use a nil configured agents directory in both. Leave
+the first default directory empty and place one inert definition in the
+second. Record the actual number loaded in each case. Never execute a
+proposed fixture to obtain these readings.
+
+```ruby
+readings = Legion::JSON.load(File.binread(measurement_file))
+observer = Legion::Extensions::Eval::Client.new(fixture_measurements: readings)
+report = observer.compare_fixtures(before: original, candidate: proposed, reference: reviewed)
+```
+
+Each reading contains only `host_version`, `configured_directory`,
+`default_definition_count` and `observed_count`. Eval accepts the pair
+from this trusted caller without starting a host process. If the counts
+rise from zero to one and the sole failed check is the corresponding
+unguarded empty-directory assertion, the report includes a
+`counterexample` with the observed input, counts and an evidence ID.
+The observation describes the host loader. It cannot change a grade,
+authorize another attempt or establish how the proposed source runs.
+
 ## Development
 
 ```bash
