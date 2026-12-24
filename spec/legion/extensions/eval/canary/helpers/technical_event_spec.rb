@@ -26,6 +26,14 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::TechnicalEvent do
                              case_id: identity, candidate_id: revision, head_sha: 'b' * 40, evidence_id: event[:event_id])
   end
 
+  it 'accepts only an explicit collector status and retains legacy receipt shape' do
+    expect(grade).not_to have_key(:origin_status)
+    expect(grade(origin_status: 'screened', origin_policy: 'private')).to eq(grade.merge(origin_status: 'screened'))
+    [nil, 'unverified', 'SCREENED', 'screened ', :screened, true, ['screened'], { status: 'screened' }].each do |value|
+      expect(grade(origin_status: value)).to eq(grade.merge(origin_status: 'unverified'))
+    end
+  end
+
   it 'distinguishes a measured failure from an unassessed change' do
     expect(grade(checks: counts.merge(failed: 1))).to include(success: false, verified: true, score: 0.0, status: 'task.failed')
     [nil, {}, counts.merge(passed: 0), counts.merge(pending: 1), counts.merge(skipped: 1),

@@ -26,6 +26,8 @@ module Legion
 
               fields = event.slice(:repository, :kind, :number, :source_id, :revision, :event_id, :occurred_at, :url)
               fields.merge!(Legion::Extensions::Eval::Canary::Helpers::TechnicalHistory.new.details(event: event))
+              # Preserve the exact shape of receipts created before provenance was recorded.
+              fields[:origin_status] = event[:origin_status] == 'screened' ? 'screened' : 'unverified' if event.key?(:origin_status)
               fields.merge(case_id: event[:source_id], candidate_id: event[:revision], evidence_id: event[:event_id],
                            title: label, closes: event.fetch(:closes, [])).merge(measure(event: event))
             end

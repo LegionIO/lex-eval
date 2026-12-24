@@ -179,6 +179,23 @@ the untrusted label to 200 bytes.
 report = client.technical_findings(tenant_id: tenant_id, since: Time.now.utc - 3600, limit: 10)
 ```
 
+Each returned finding has an `origin_status` of `screened` or `unverified`.
+This describes GitHub's source screening separately from the check grade.
+For independent learning, request the latest screened sources explicitly.
+
+```ruby
+sources = client.technical_findings(tenant_id: tenant_id, since: Time.now.utc - 3600, limit: 10, independent_only: true)
+```
+
+Within the same bounded window Eval chooses the newest revision per source
+before screening, then applies `limit`. A newer unverified revision excludes
+older revisions of that source. The collector's parent and Eval's result must
+agree. When GitHub's origin reader is already loaded, its current local policy
+must also permit the event. Only that reader can confirm legacy pairs where
+both records predate screening. Missing, inconsistent or inconclusive evidence
+leaves the original grade available for review. Reads never fetch GitHub data
+or update the stored tasks.
+
 ## Independent fixture comparison
 
 Use the local client for the isolated timer and settings regression.

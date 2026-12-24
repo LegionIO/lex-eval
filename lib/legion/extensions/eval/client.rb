@@ -25,10 +25,12 @@ module Legion
           @interface_comparison = Legion::Extensions::Eval::Helpers::PublicInterfaceComparison.new(public_interface: public_interface)
         end
 
-        def technical_findings(tenant_id:, since:, limit:, **)
+        def technical_findings(tenant_id:, since:, limit:, independent_only: false, **)
           require 'legion/extensions/eval/canary/helpers/findings'
 
-          Legion::Extensions::Eval::Canary::Helpers::Findings.new.read(tenant_id: tenant_id, since: since, limit: limit)
+          Legion::Extensions::Eval::Canary::Helpers::Findings.new.read(
+            tenant_id: tenant_id, since: since, limit: limit, independent_only: independent_only
+          )
         end
 
         def compare_fixtures(before:, candidate:, reference:, **)

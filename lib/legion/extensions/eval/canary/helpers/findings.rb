@@ -38,31 +38,68 @@ module Legion
               return skipped(reason: 'mismatched_task') unless executing?(task: task, context: context, relation: relation)
 
               row = finding(task: task, relation: relation, input: { repository: repository, events: events })
-              row || skipped(reason: 'unverified_source')
+              row&.fetch(:grade) || skipped(reason: 'unverified_source')
             end
 
-            def read(tenant_id:, since:, limit:, **)
+            def read(tenant_id:, since:, limit:, independent_only: false, **)
               return { success: false, findings: [], reason: :disabled } unless @policy[:enabled] == true
               return { success: false, findings: [], reason: :data_unavailable } unless Legion::Data.connected?
-              return { success: false, findings: [], reason: :invalid_scope } unless valid_scope?(tenant_id: tenant_id, since: since, limit: limit)
+              unless [true, false].include?(independent_only) && valid_scope?(tenant_id: tenant_id, since: since, limit: limit)
+                return { success: false, findings: [], reason: :invalid_scope }
+              end
 
               relation = active_relationship
               return { success: false, findings: [], reason: :inactive_relationship } unless relation
 
-              results = recent_tasks(tenant_id: tenant_id, relation: relation, since: since).filter_map do |task|
-                expected = finding(task: task, relation: relation)
-                next unless expected && task[:status] == expected[:status] && decode(value: task[:results]) == expected
+              rows = ordered_findings(tenant_id: tenant_id, relation: relation, since: since)
+              # A newer unverified revision supersedes any screened predecessor.
+              rows.uniq! { |row| row[:grade][:source_id] } if independent_only
+              results = rows.lazy.filter_map do |row|
+                status = origin_status(tenant_id: tenant_id, **row)
+                next if independent_only && status != 'screened'
 
-                expected
+                row[:grade].merge(origin_status: status)
               end
-              # Backfill can arrive in reverse chronological order. Rank only
-              # verified task records, before applying the caller's result limit.
-              results.uniq! { |item| item.fetch(:event_id) }
-              results.sort_by! { |item| [Time.iso8601(item.fetch(:occurred_at)), item.fetch(:task_id)] }
-              { success: true, findings: results.reverse!.first([limit, @policy[:history_limit]].min) }
+              { success: true, findings: results.first([limit, @policy[:history_limit]].min) }
             end
 
             private
+
+            def ordered_findings(tenant_id:, relation:, since:)
+              rows = recent_tasks(tenant_id: tenant_id, relation: relation, since: since).filter_map do |task|
+                row = finding(task: task, relation: relation)
+                next unless row && task[:status] == row[:grade][:status]
+
+                stored = decode(value: task[:results])
+                # A mixed-version pair can still prove the grade. Require exact
+                # agreement on origin as well before considering independent use.
+                next unless stored && stored.except(:origin_status) == row[:grade].except(:origin_status)
+
+                row.merge(matching_origin: stored == row[:grade])
+              end
+              rows.uniq! { |row| row[:grade][:event_id] }
+              # Backfill can arrive in reverse chronological order.
+              rows.sort_by! { |row| [Time.iso8601(row[:grade][:occurred_at]), row[:grade][:task_id]] }.reverse!
+            end
+
+            def origin_status(grade:, event:, matching_origin:, tenant_id:)
+              return 'unverified' unless matching_origin
+              return 'unverified' if grade[:kind] == 'merged_pull_request' && !grade[:head_sha]
+
+              legacy = !event.key?(:origin_status) && !event.key?(:origin_policy)
+              return 'unverified' unless legacy || grade[:origin_status] == 'screened'
+              return legacy ? 'unverified' : 'screened' unless defined?(Legion::Extensions::Github::Helpers::TechnicalOrigin)
+
+              # Only the loaded collector can recheck its own policy and local
+              # evidence. Never load GitHub, refetch source or modify receipts.
+              result = Legion::Extensions::Github::Helpers::TechnicalOrigin.read(
+                event: event, tenant_id: tenant_id, parent_id: grade[:parent_id]
+              )
+              result.is_a?(Hash) && result[:origin_status] == 'screened' ? 'screened' : 'unverified'
+            rescue StandardError => e
+              handle_exception(e, level: :warn, operation: :read_technical_origin)
+              'unverified'
+            end
 
             def recent_tasks(tenant_id:, relation:, since:)
               fields = %i[id parent_id tenant_id function_id status cancelled_at function_args results]
@@ -132,7 +169,9 @@ module Legion
               grade = Legion::Extensions::Eval::Canary::Helpers::TechnicalEvent.new.evaluate(
                 repository: source[:repository], events: source[:events], title_bytes: @policy[:title_bytes]
               )
-              grade&.merge(task_id: task.id, parent_id: parent.id, relationship_id: relation.id)
+              return unless grade
+
+              { grade: grade.merge(task_id: task.id, parent_id: parent.id, relationship_id: relation.id), event: source[:events].first }
             end
 
             def recorded_source(task:, parent:)

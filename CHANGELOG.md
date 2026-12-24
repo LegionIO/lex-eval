@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.20] - 2026-12-24
+
+### Added
+
+- Keep GitHub's source screening separate from required-check grades. Return historical findings for review and offer a screened-only view of the newest revision per source for independent learning.
+- Let an already loaded GitHub collector recheck origin locally after validating stored receipts. Unknown, mismatched or superseded evidence cannot supply an independent finding.
+
 ## [0.3.19] - 2026-12-24
 
 ### Added

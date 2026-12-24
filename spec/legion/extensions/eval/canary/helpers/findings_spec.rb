@@ -41,7 +41,7 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     [{ source: 'github', kind: 'merged_pull_request', state: 'MERGED', repository: repository, number: 3, title: 'Fix dispatch',
        url: "https://github.com/#{repository}/pull/3", occurred_at: '2026-12-20T12:00:00Z', closes: [2],
        source_id: source_id, revision: 'a' * 40, head_sha: 'b' * 40, event_id: "#{source_id}:#{'a' * 40}",
-       checks: { passed: 2, failed: 0, pending: 0, skipped: 0 } }]
+       origin_status: 'screened', checks: { passed: 2, failed: 0, pending: 0, skipped: 0 } }]
   end
   let(:parent) do
     Legion::Data::Model::Task.create(status: 'task.completed', function_id: trigger.id, tenant_id: 'local',
@@ -54,6 +54,11 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
   end
   let(:context) do
     { task_id: child.id, parent_id: parent.id, tenant_id: 'local', relationship_id: edge.id, runner_class: target, function: 'evaluate_change' }
+  end
+  let(:reader) do
+    stub_const('Legion::Extensions::Github::Helpers::TechnicalOrigin', Module.new do
+      def self.read(**) = { origin_status: 'screened' }
+    end)
   end
 
   def register(extension:, namespace:, function:)
@@ -70,11 +75,11 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     Legion::Extensions::Eval::Client.new.technical_findings(tenant_id: 'local', since: Time.now.utc - 60, limit: 10, **overrides)
   end
 
-  def recorded_issue(number:, occurred_at:)
+  def recorded_issue(number:, occurred_at:, origin_status: 'screened')
     source_id = "github:#{repository}:issue:#{number}"
     issue = { source: 'github', kind: 'open_issue', state: 'OPEN', repository: repository, number: number,
               title: 'Fixture', url: "https://github.com/#{repository}/issues/#{number}", occurred_at: occurred_at,
-              source_id: source_id, revision: occurred_at, event_id: "#{source_id}:#{occurred_at}" }
+              source_id: source_id, revision: occurred_at, event_id: "#{source_id}:#{occurred_at}", origin_status: origin_status }
     result = Legion::JSON.dump({ success: true, repository: repository, events: [issue] })
     root = Legion::Data::Model::Task.create(function_id: trigger.id, tenant_id: 'local', status: 'task.completed',
                                             function_args: Legion::JSON.dump({ repository: repository }), results: result)
@@ -104,6 +109,113 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     newest = recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z')
     prior = recorded_issue(number: 7, occurred_at: '2026-10-03T00:00:00Z')
     expect(read[:findings]).to eq([newest, prior])
+  end
+
+  it 'filters after choosing the latest source revision but before the requested limit' do
+    newest = recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z', origin_status: 'unverified')
+    older = recorded_issue(number: 7, occurred_at: '2026-10-03T00:00:00Z')
+    other = recorded_issue(number: 6, occurred_at: '2026-10-02T00:00:00Z')
+    expect(read[:findings]).to eq([newest, older, other])
+    expect(read(limit: 1, independent_only: true)[:findings]).to eq([other])
+    expect(read(independent_only: 'true')).to include(success: false, findings: [], reason: :invalid_scope)
+  end
+
+  it 'keeps an unscreened duplicate from reviving a prior screened copy' do
+    recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z')
+    latest = recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z', origin_status: 'unverified')
+    expect(read[:findings]).to eq([latest])
+    expect(read(independent_only: true)[:findings]).to be_empty
+  end
+
+  it 'preserves the grade and recorded bytes when the current collector excludes a previously screened change' do
+    events.first[:origin_policy] = 'a' * 64
+    allow(reader).to receive(:read).with(event: events.first, tenant_id: 'local', parent_id: parent.id)
+                                   .and_return({ origin_status: 'unverified', origin_reason: 'excluded' })
+    result = assess
+    expect(reader).not_to have_received(:read)
+    child.update(status: result[:status], results: Legion::JSON.dump(result))
+    expect(read[:findings]).to eq([result.merge(origin_status: 'unverified')])
+    expect(read(independent_only: true)[:findings]).to be_empty
+    expect(child.refresh.results).to eq(Legion::JSON.dump(result))
+    expect(Legion::JSON.load(parent.refresh.results)[:events]).to eq(events)
+  end
+
+  it 'leaves legacy grades factual until an exact local recheck can confirm their origin' do
+    events.first.delete(:origin_status)
+    result = assess
+    expect(result).not_to have_key(:origin_status)
+    child.update(status: result[:status], results: Legion::JSON.dump(result))
+    expect(read[:findings]).to eq([result.merge(origin_status: 'unverified')])
+    expect(read(independent_only: true)[:findings]).to be_empty
+
+    allow(reader).to receive(:read).with(event: events.first, tenant_id: 'local', parent_id: parent.id)
+                                   .and_return({ origin_status: 'screened' })
+    expect(read(independent_only: true)[:findings]).to eq([result.merge(origin_status: 'screened')])
+    expect(child.refresh.results).to eq(Legion::JSON.dump(result))
+  end
+
+  it 'never rechecks a receipt with a mismatched or absent child origin' do
+    allow(reader).to receive(:read)
+    result = assess
+    [result.except(:origin_status), result.merge(origin_status: 'unverified'), result.merge(origin_status: true)].each do |stored|
+      child.update(status: result[:status], results: Legion::JSON.dump(stored))
+      expect(read[:findings]).to eq([result.merge(origin_status: 'unverified')])
+      expect(read(independent_only: true)[:findings]).to be_empty
+    end
+    expect(reader).not_to have_received(:read)
+  end
+
+  it 'rejects a forged screening field and cannot upgrade an explicitly unknown source' do
+    events.first[:origin_status] = 'unverified'
+    allow(reader).to receive(:read)
+    result = assess
+    [result, result.merge(origin_status: 'screened')].each do |stored|
+      child.update(status: result[:status], results: Legion::JSON.dump(stored))
+      expect(read[:findings]).to eq([result])
+      expect(read(independent_only: true)[:findings]).to be_empty
+    end
+    expect(reader).not_to have_received(:read)
+  end
+
+  it 'keeps a typed child without a parent status out of the legacy recheck path' do
+    events.first.delete(:origin_status)
+    result = assess
+    child.update(status: result[:status], results: Legion::JSON.dump(result.merge(origin_status: 'screened')))
+    allow(reader).to receive(:read).and_return({ origin_status: 'screened' })
+    expect(read[:findings]).to eq([result.merge(origin_status: 'unverified')])
+    expect(read(independent_only: true)[:findings]).to be_empty
+    expect(reader).not_to have_received(:read)
+  end
+
+  it 'requires a recorded PR head before considering a merge for independent use' do
+    events.first.delete(:head_sha)
+    result = assess
+    child.update(status: result[:status], results: Legion::JSON.dump(result))
+    expect(read[:findings]).to contain_exactly(include(origin_status: 'unverified', verified: false, score: nil))
+    expect(read(independent_only: true)[:findings]).to be_empty
+  end
+
+  it 'only consults the optional reader for fully verified records within the scan window' do
+    allow(reader).to receive(:read).and_return({ origin_status: 'screened' })
+    recorded_issue(number: 7, occurred_at: '2026-10-04T00:00:00Z')
+    result = assess
+    child.update(status: result[:status], results: Legion::JSON.dump(result.merge(head_sha: 'd' * 40)))
+    Legion::Settings.with_overlay(extensions: { eval: { canary: { history_limit: 1 } } }) do
+      expect(read(independent_only: true)[:findings]).to be_empty
+    end
+    expect(reader).not_to have_received(:read)
+  end
+
+  it 'keeps the factual result on incomplete, mistyped or unavailable local checks' do
+    result = assess
+    child.update(status: result[:status], results: Legion::JSON.dump(result))
+    [nil, {}, true, { origin_status: :screened }, { origin_status: 'unknown' }].each do |response|
+      allow(reader).to receive(:read).and_return(response)
+      expect(read[:findings]).to eq([result.merge(origin_status: 'unverified')])
+      expect(read(independent_only: true)[:findings]).to be_empty
+    end
+    allow(reader).to receive(:read).and_raise(IOError, 'offline')
+    expect(read[:findings]).to eq([result.merge(origin_status: 'unverified')])
   end
 
   it 'requires the persisted parent, target, task and exact event' do
@@ -145,6 +257,7 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     expect(result).to include(status: 'task.failed', verified: true, score: 0.0)
     child.update(status: result[:status], results: Legion::JSON.dump(result))
     expect(read[:findings]).to eq([result])
+    expect(read(independent_only: true)[:findings]).to eq([result])
   end
 
   it 'respects disabled operation and bounded limits' do

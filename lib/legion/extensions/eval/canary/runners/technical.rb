@@ -20,7 +20,8 @@ module Legion
                        },
                        outputs:     {
                          success: { type: :boolean }, status: { type: :string }, verified: { type: :boolean },
-                         evidence_id: { type: :string }, checks: { type: :object }, score: { type: :number }
+                         evidence_id: { type: :string }, checks: { type: :object }, score: { type: :number },
+                         origin_status: { type: :string }
                        }
 
             def evaluate_change(repository:, events:, task_id: nil, **)
