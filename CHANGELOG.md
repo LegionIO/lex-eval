@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.33] - 2026-12-25
+
+### Added
+- Let trusted local spec clients stage a raw target at its canonical private lib path with checksum-approved readonly context and separate setup. Use ordinary child-only requires, reject preloaded or noncanonical sources, and bind every staged source, setup, loader, and spec before and after execution. Preserve direct flat mode and approval policy.
+
 ## [0.3.32] - 2026-12-25
 
 ### Added

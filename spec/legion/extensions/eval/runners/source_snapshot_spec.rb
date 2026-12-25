@@ -1,0 +1,147 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'digest/sha2'
+
+RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical source snapshots' do
+  let(:target_path) { 'lib/canonical_fixture/target.rb' }
+  let(:context_path) { 'lib/canonical_fixture/context.rb' }
+  let(:setup) { 'module CanonicalFixture; SETUP_READY = true; end' }
+  let(:context_source) { 'module CanonicalFixture; module Context; def self.value(**) = 3; end; end' }
+  let(:code) do
+    <<~RUBY
+      require 'canonical_fixture/context'
+      raise 'setup not ready' unless CanonicalFixture::SETUP_READY
+      module CanonicalFixture
+        module Target
+          @loads = (@loads || 0) + 1
+          def self.loads(**) = @loads
+          def value(**) = CanonicalFixture::Context.value
+        end
+      end
+    RUBY
+  end
+  let(:snapshot) do
+    { target_path:      target_path.dup,
+      readonly_sources: { context_path => { source: context_source.dup, sha256: Digest::SHA256.hexdigest(context_source) } },
+      setup:            { source: setup.dup, sha256: Digest::SHA256.hexdigest(setup) } }
+  end
+  let(:client) { Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: snapshot) }
+  let(:suite) do
+    <<~RUBY
+      require 'canonical_fixture/target'
+      module CanonicalFixture
+        class Worker
+          include CanonicalFixture::Target
+        end
+      end
+      RSpec.describe CanonicalFixture::Worker do
+        it 'uses the canonical target exactly once before inclusion' do
+          expect(described_class.new.value).to eq(3)
+          expect(CanonicalFixture::Target.loads).to eq(1)
+          expect(described_class.instance_method(:value).source_location.first).to eq(File.expand_path('lib/canonical_fixture/target.rb'))
+          loaded = $LOADED_FEATURES.select { |path| path.end_with?('/canonical_fixture/target.rb') }
+          expect(loaded).to eq([File.expand_path('lib/canonical_fixture/target.rb')])
+          expect(File.stat('lib/canonical_fixture/context.rb').mode & 0o222).to eq(0)
+        end
+      end
+    RUBY
+  end
+  let(:validation) { { run_specs: true, llm_review: false, quality_gate: { enabled: false } } }
+
+  around do |example|
+    Legion::Settings.with_overlay(codegen: { self_generate: { validation: validation } }) { example.run }
+  end
+
+  it 'loads canonical sources once in the native child without changing the controller load path' do
+    original_load_path = $LOAD_PATH.dup
+    result = client.evaluate_behavior(code: code, spec_code: suite)
+    evidence = result.dig(:stages, :specs, :evidence)
+
+    expect(result[:passed]).to be true
+    expect($LOAD_PATH).to eq(original_load_path)
+    expect(evidence[:pid]).to be_positive
+    expect(evidence[:code_sha256]).to eq(Digest::SHA256.hexdigest(code))
+    expect(evidence[:source_snapshot]).to include(
+      target_path: target_path,
+      source_digests: { target_path => Digest::SHA256.hexdigest(code), context_path => Digest::SHA256.hexdigest(context_source) },
+      setup_sha256: Digest::SHA256.hexdigest(setup), loader_sha256: match(/\A[0-9a-f]{64}\z/)
+    )
+    expect(evidence[:source_snapshot].to_s).not_to include(context_source, setup, 'SETUP_READY')
+  end
+
+  it 'keeps approved context immutable when caller objects change after construction' do
+    receiver = client
+    snapshot[:readonly_sources][context_path][:source].replace('# replaced caller data')
+    snapshot[:setup][:source].replace('# replaced setup data')
+    snapshot[:target_path].replace('lib/replaced.rb')
+
+    expect(receiver.evaluate_behavior(code: code, spec_code: suite)[:passed]).to be true
+  end
+
+  it 'supports a canonical target without optional context or setup' do
+    receiver = Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: { target_path: 'lib/single_snapshot_fixture.rb' })
+    source = 'module SingleSnapshotFixture; def self.value(**) = 11; end'
+    spec = "RSpec.describe(SingleSnapshotFixture) { it('uses the target') { expect(described_class.value).to eq(11) } }"
+    result = receiver.evaluate_behavior(code: source, spec_code: spec)
+
+    expect(result[:passed]).to be true
+    expect(result.dig(:stages, :specs, :evidence, :source_snapshot, :target_path)).to eq('lib/single_snapshot_fixture.rb')
+    expect(result.dig(:stages, :specs, :evidence, :source_snapshot, :setup_sha256)).to be_nil
+  end
+
+  it 'rejects unapproved shapes, paths, checksums and target collisions before starting a child' do
+    expect(Process).not_to receive(:spawn)
+    invalid = [snapshot.merge(target_path: '../outside.rb'), snapshot.merge(target_path: '/tmp/outside.rb'),
+               snapshot.merge(load_path: '/tmp'), snapshot.merge(readonly_sources: { '../context.rb' => snapshot[:readonly_sources][context_path] }),
+               snapshot.merge(readonly_sources: { target_path => snapshot[:readonly_sources][context_path] }),
+               snapshot.merge(readonly_sources: { context_path => { source: context_source, sha256: '0' * 64 } }),
+               snapshot.merge(setup: { source: setup, sha256: '0' * 64 })]
+    invalid.each do |data|
+      expect { Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: data) }.to raise_error(ArgumentError)
+    end
+  end
+
+  it 'does not accept a snapshot or trust grant from runner arguments or an untrusted constructor' do
+    expect(Process).not_to receive(:spawn)
+    receiver = Legion::Extensions::Eval::Client.new(source_snapshot: snapshot)
+    expect(receiver.evaluate_behavior(code: code, spec_code: suite, trusted_specs: true, source_snapshot: snapshot))
+      .to eq(passed: false, stages: {}, reason: :trusted_specs_required)
+  end
+
+  it 'preserves flat mode and ignores snapshot options passed only as runner data' do
+    receiver = Legion::Extensions::Eval::Client.new(trusted_specs: true, spec_evidence: true)
+    flat_code = 'module FlatSnapshotFixture; def self.value(**) = 7; end'
+    flat_suite = "RSpec.describe(FlatSnapshotFixture) { it('keeps flat mode') { expect(described_class.value).to eq(7) } }"
+    result = receiver.evaluate_behavior(code: flat_code, spec_code: flat_suite, source_snapshot: snapshot)
+
+    expect(result[:passed]).to be true
+    expect(result.dig(:stages, :specs, :evidence)).not_to have_key(:source_snapshot)
+  end
+
+  it 'refuses setup that preloads a staged feature instead of leaving the canonical loader in control' do
+    preloading_setup = "#{setup}\nrequire 'canonical_fixture/target'"
+    snapshot[:setup] = { source: preloading_setup, sha256: Digest::SHA256.hexdigest(preloading_setup) }
+    result = client.evaluate_behavior(code: code, spec_code: suite)
+
+    expect(result[:passed]).to be false
+    expect(result.dig(:stages, :specs, :passed)).to be false
+    expect(result.dig(:stages, :specs, :evidence, :examples) || []).to be_empty
+  end
+
+  it 'withholds evidence when a trusted test changes a private context file after loading it' do
+    changed_suite = suite + <<~RUBY
+      RSpec.describe('snapshot integrity') do
+        it 'mutates only its private fixture file' do
+          File.chmod(0o600, 'lib/canonical_fixture/context.rb')
+          File.binwrite('lib/canonical_fixture/context.rb', '# changed after require')
+        end
+      end
+    RUBY
+    result = client.evaluate_behavior(code: code, spec_code: changed_suite)
+
+    expect(result[:passed]).to be false
+    expect(result.dig(:stages, :specs, :errors)).to eq('spec evidence does not match execution')
+    expect(result.dig(:stages, :specs)).not_to have_key(:evidence)
+  end
+end

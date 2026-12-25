@@ -6,6 +6,7 @@ require 'digest/sha2'
 require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/eval/settings'
+require 'legion/extensions/eval/helpers/source_snapshot'
 
 module Legion
   module Extensions
@@ -20,8 +21,9 @@ module Legion
           include Legion::Logging::Helper
           include Legion::Settings::Helper
 
-          def initialize(evidence: false, **)
-            @evidence = evidence == true
+          def initialize(evidence: false, source_snapshot: nil, **)
+            @source_snapshot = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(snapshot: source_snapshot) unless source_snapshot.nil?
+            @evidence = evidence == true || !@source_snapshot.nil?
           end
 
           def run(code:, spec_code:, **)
@@ -36,7 +38,11 @@ module Legion
             Dir.mktmpdir('legion-eval') do |dir|
               Dir.mkdir(File.join(dir, 'spec'))
               Dir.mkdir(File.join(dir, 'tmp'))
-              File.binwrite(File.join(dir, 'generated.rb'), code)
+              if @source_snapshot
+                @source_snapshot.stage(dir: dir, code: code)
+              else
+                File.binwrite(File.join(dir, 'generated.rb'), code)
+              end
               File.binwrite(File.join(dir, '.rspec'), "--require ./generated.rb\n")
               File.binwrite(File.join(dir, 'spec', 'generated_spec.rb'), spec_code)
               digests = source_digests(dir: dir) if @evidence
@@ -53,10 +59,12 @@ module Legion
           private
 
           def execute(dir:, timeout:, size:)
+            arguments = %w[exec rspec]
+            arguments.push('-I', @source_snapshot.lib_path(dir: dir)) if @source_snapshot
+            arguments.push('--format', 'json', '--out', 'tmp/rspec_results.json', '--format', 'progress', '--out', 'tmp/rspec_progress.txt')
             pid = ::Process.spawn(
               environment(dir: dir), RbConfig.ruby, Gem.bin_path('bundler', 'bundle'),
-              'exec', 'rspec', '--format', 'json', '--out', 'tmp/rspec_results.json',
-              '--format', 'progress', '--out', 'tmp/rspec_progress.txt',
+              *arguments,
               chdir: dir, pgroup: true, in: File::NULL, out: File::NULL, err: File::NULL,
               unsetenv_others: true, close_others: true, rlimit_fsize: size
             )
@@ -109,6 +117,10 @@ module Legion
           end
 
           def source_digests(dir:)
+            if @source_snapshot
+              return @source_snapshot.digests(dir: dir).merge(spec_sha256: Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest)
+            end
+
             { code_sha256: Digest::SHA256.file(File.join(dir, 'generated.rb')).hexdigest,
               spec_sha256: Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest }
           end

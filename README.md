@@ -172,6 +172,40 @@ Other supplied context remains caller data; the host must bind source changes,
 assembly boundaries, and dependency versions to authentic artifacts. Runner arguments
 and truthy strings cannot enable this option.
 
+### Trusted canonical source snapshots
+
+An explicitly trusted local client can test a raw production file at its canonical
+`lib/...rb` path instead of mixing it with a test bootstrap in `generated.rb`:
+
+```ruby
+snapshot = {
+  target_path: 'lib/example/target.rb',
+  readonly_sources: {
+    'lib/example/context.rb' => { source: approved_context_code, sha256: approved_context_sha256 }
+  },
+  setup: { source: approved_dependency_setup, sha256: approved_setup_sha256 }
+}
+local = Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: snapshot)
+result = local.evaluate_behavior(code: raw_target_code, spec_code: trusted_specs)
+```
+
+Context and setup are optional. Snapshot blobs are copied and checksum-checked at
+construction; a checksum identifies bytes and does not grant approval. Paths must
+be canonical relative lowercase Ruby paths under `lib/`; traversal, absolute paths,
+duplicates, and extra load-path options are refused. Runner arguments cannot enable
+the mode. The controller never loads the supplied source or changes its load path.
+
+The child receives only its private `lib` search path. A separate setup file runs
+before an ordinary require of the raw target. Setup must contain only approved
+dependencies and fixtures; preloading any staged feature is refused. The loader
+also refuses a staged feature resolved from another location. Target and context
+copies are readonly, and their bytes, setup, loader, and spec are checked before and
+after execution. Native evidence adds `source_snapshot` with the canonical target,
+per-path source digests, and separate setup/loader digests. `code_sha256` continues
+to identify the actual submitted target. Complete raw code remains the review input.
+The existing flat mode, required checks, approval policy, and trusted-fixture-only
+execution boundary remain unchanged.
+
 The client runs the complete fixture suite in a private temporary directory
 using the active, locked Bundler project with RSpec installed. It gives the
 child a separate process group, a temporary home and an explicit environment.
