@@ -1,10 +1,17 @@
 # Changelog
 
+## [0.3.31] - 2026-12-25
+
+### Added
+- Let a trusted local client measure behavior through the existing syntax, security, and spec checks without issuing approval or making a model call. Keep generated-code review policy unchanged.
+
+### Fixed
+- Record the deterministic behavior API batch as 0.3.31 instead of reusing 0.3.30.
+
 ## [0.3.30] - 2026-12-25
 
 ### Added
 - Let a trusted local spec client opt into opaque per-example statuses and reconciled counts bound to the actual child PID and source, suite, and report digests. Omit descriptions, exceptions, expected values, and source text; preserve the default review contract and execution guards.
-- Let a trusted local client measure behavior through the existing syntax, security, and spec checks without issuing approval or making a model call. Keep generated-code review policy unchanged.
 
 ## [0.3.29] - 2026-12-24
 
