@@ -120,16 +120,79 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
 
   context 'when Factory is installed' do
     let(:quality_gate) { Module.new { def self.score(**); end } }
+    let(:scores) { { completeness: 1.0, correctness: nil, quality: approval[:data][:confidence], security: 1.0 } }
 
     before do
       stub_const('Legion::Extensions::Factory::Helpers::QualityGate', quality_gate)
-      allow(quality_gate).to receive(:score).and_return({ pass: false, aggregate: 0.78, threshold: 0.85 })
+      allow(quality_gate).to receive(:score).and_return({ pass: false, aggregate: 0.78, threshold: 0.85, scores: scores })
     end
 
     it 'blocks a failed required quality gate' do
       validation[:quality_gate] = { enabled: true, threshold: 0.85 }
       expect(described_class.review_generated(**request)).to include(passed: false, verdict: 'revise')
       expect(quality_gate).to have_received(:score).with(hash_including(threshold: 0.85))
+    end
+
+    it 'requests a revision when only the missing spec would have cleared a required threshold' do
+      validation.merge!(run_specs: true, quality_gate: { enabled: true, threshold: 0.9 })
+      approval[:data][:confidence] = 0.6
+      expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: nil, quality: 0.6, security: 1.0, threshold: 0.9)
+                                             .and_return({ pass: false, aggregate: 0.8769, threshold: 0.9, scores: scores.merge(quality: 0.6) })
+      result = described_class.review_generated(**request)
+      expect(result).to include(passed: false, verdict: 'revise')
+      expect(result[:stages]).not_to have_key(:specs)
+    end
+
+    it 'can still approve the completed stages without an optional model review or suite' do
+      validation.merge!(llm_review: false, quality_gate: { enabled: true })
+      expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: nil, quality: nil, security: 1.0)
+                                             .and_return({ pass: true, aggregate: 1.0, threshold: 0.8, scores: scores.merge(quality: nil) })
+      expect(described_class.review_generated(**request)).to include(passed: true, verdict: 'approve')
+      expect(Legion::LLM).not_to have_received(:structured)
+    end
+
+    it 'keeps a passing supplied suite distinct from a missing suite' do
+      validation.merge!(run_specs: true, quality_gate: { enabled: true })
+      allow(described_class).to receive(:run_specs).and_return({ passed: true })
+      expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: 1.0, quality: 0.98, security: 1.0)
+                                             .and_return({ pass: true, aggregate: 0.996, threshold: 0.8 })
+      expect(described_class.review_generated(**request, spec_code: '# reviewed')).to include(passed: true, verdict: 'approve')
+    end
+
+    it 'keeps a zero-confidence review in the score and requires the reviewer to approve' do
+      approval[:data][:confidence] = 0.0
+      validation[:quality_gate] = { enabled: true, threshold: 0.0 }
+      expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: nil, quality: 0.0, security: 1.0, threshold: 0.0)
+                                             .and_return({ pass: true, aggregate: 0.6923, threshold: 0.0, scores: scores.merge(quality: 0.0) })
+      expect(described_class.review_generated(**request)).to include(passed: false, verdict: 'revise')
+    end
+
+    it 'cannot approve an opaque partial score even if the gate claims a pass' do
+      validation[:quality_gate] = { enabled: true }
+      [nil, scores.except(:correctness), scores.merge(correctness: 1.0)].each do |reported|
+        allow(quality_gate).to receive(:score).and_return({ pass: true, aggregate: 1.0, scores: reported }.compact)
+        result = described_class.review_generated(**request)
+        expect(result).to include(passed: false, verdict: 'reject')
+        expect(result.dig(:stages, :quality_gate, :error)).to include('partial reviews')
+      end
+    end
+
+    it 'withholds an incompatible partial score and preserves advisory behavior with an older Factory' do
+      allow(quality_gate).to receive(:score).and_return({ pass: false, aggregate: 0.646, threshold: 0.8, scores: { correctness: 0.0 } })
+      validation[:quality_gate] = { enabled: true }
+      result = described_class.review_generated(**request)
+      expect(result).to include(passed: false, verdict: 'reject')
+      expect(result.dig(:stages, :quality_gate)).to eq(pass: false, error: 'partial reviews require lex-factory 0.1.9 or later')
+      validation.delete(:quality_gate)
+      expect(described_class.review_generated(**request)).to include(passed: true, verdict: 'approve')
+    end
+
+    it 'explains why a required gate could not score any observed checks' do
+      validation[:quality_gate] = { enabled: true }
+      allow(quality_gate).to receive(:score).and_return({ pass: false, aggregate: nil, scores: scores })
+      result = described_class.review_generated(**request)
+      expect(result).to include(passed: false, verdict: 'reject')
+      expect(result.dig(:stages, :quality_gate)).to eq(pass: false, error: 'no observed check has positive weight')
     end
 
     it 'records a failure without a fabricated score' do

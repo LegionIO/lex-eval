@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.27] - 2026-12-24
+
+### Fixed
+- Stop awarding full credit for absent tests and optional model reviews in the generated-code preflight. Factory 0.1.9 or later scores partial evidence. Supplied tests still require a verified result when enabled.
+
 ## [0.3.26] - 2026-12-24
 
 ### Added

@@ -106,6 +106,16 @@ The host keeps its existing `codegen.self_generate.validation` controls.
 - `quality_gate.enabled: true` requires an available, passing Factory quality gate. Set it to `false` to skip the stage. An installed gate with no explicit switch retains its advisory score.
 - `run_specs: true` requires a verified result for a supplied spec. Mind Growth passes `spec_code: nil` and runs its project checks separately.
 
+Install Factory 0.1.9 or later before deploying Eval 0.3.27 with a required
+quality gate. Absent tests and omitted model reviews have `nil` scores and
+contribute no weight. A measured zero retains its weight. A required gate
+must confirm the exact scores used for a partial review. A failing supplied
+suite stops review before scoring when `run_specs` is enabled.
+
+With the default weights, successful syntax and security checks plus a
+0.6 review and no supplied tests score 0.8769. A 0.9 threshold requests
+revision. This preflight does not establish that the project tests passed.
+
 `extensions.eval.review` in Legion Settings supplies the approval minimum
 (`minimum_confidence`, 0.5), escalation thresholds (`light_review_confidence`,
 0.6 and `auto_approve_confidence`, 0.9) and `experiment_tie_margin` (0.05).

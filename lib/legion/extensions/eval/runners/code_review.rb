@@ -235,6 +235,12 @@ module Legion
             kwargs = quality_gate_dimensions(stages)
             kwargs[:threshold] = threshold unless threshold.nil?
             result = Legion::Extensions::Factory::Helpers::QualityGate.score(**kwargs)
+            # Factory before 0.1.9 converted absent stages to zero. For a
+            # partial review require confirmation of the exact input scores.
+            if kwargs.value?(nil) && result.is_a?(Hash) && result[:scores] != kwargs.except(:threshold)
+              return { pass: false, error: 'partial reviews require lex-factory 0.1.9 or later' }
+            end
+            return { pass: false, error: 'no observed check has positive weight' } if result in { pass: false, aggregate: nil }
             return result if result.is_a?(Hash) && result[:aggregate].is_a?(Numeric) && result[:aggregate].between?(0, 1)
 
             { pass: false, error: 'invalid quality gate result' }
@@ -249,13 +255,13 @@ module Legion
             {
               completeness: stage_passed?(stages[:syntax]) ? 1.0 : 0.0,
               correctness:  qg_correctness(stages[:specs]),
-              quality:      stages.dig(:llm_review, :confidence) || 1.0,
+              quality:      stages.dig(:llm_review, :confidence),
               security:     stage_passed?(stages[:security]) ? 1.0 : 0.0
             }
           end
 
           def qg_correctness(specs_stage)
-            return 1.0 unless specs_stage
+            return unless specs_stage
 
             stage_passed?(specs_stage) ? 1.0 : 0.3
           end

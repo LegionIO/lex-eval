@@ -97,7 +97,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         stub_const('Legion::Extensions::Factory::Helpers::QualityGate', Module.new do
           def self.score(completeness:, correctness:, quality:, security:, **opts)
             threshold = opts[:threshold] || 0.8
-            aggregate = (completeness * 0.35) + (correctness * 0.35) + (quality * 0.20) + (security * 0.10)
+            values = { completeness: completeness, correctness: correctness, quality: quality, security: security }
+            weights = { completeness: 0.35, correctness: 0.35, quality: 0.20, security: 0.10 }.slice(*values.compact.keys)
+            aggregate = weights.sum { |key, weight| values.fetch(key) * weight } / weights.values.sum
             { pass: aggregate >= threshold, aggregate: aggregate.round(4), threshold: threshold,
               scores: { completeness: completeness, correctness: correctness, quality: quality, security: security } }
           end
@@ -166,7 +168,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
         result = described_class.review_generated(code: valid_code, spec_code: '', context: {})
         qg = result[:stages][:quality_gate]
-        expect(qg[:scores]).to include(:completeness, :correctness, :quality, :security)
+        expect(qg[:scores]).to eq(completeness: 1.0, correctness: nil, quality: nil, security: 1.0)
       end
     end
 

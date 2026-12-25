@@ -65,11 +65,15 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'supplied specs' d
     expect(client.review_generated(**request, run_specs: true)).to include(passed: false, verdict: 'revise')
   end
 
-  it 'stops before model review when a real example fails' do
+  it 'stops before model review and scoring when a supplied example fails' do
     validation[:llm_review] = true
+    validation[:quality_gate] = { enabled: true, threshold: 0.0 }
+    gate = stub_const('Legion::Extensions::Factory::Helpers::QualityGate', Module.new { def self.score(**); end })
+    expect(gate).not_to receive(:score)
     expect(Legion::Extensions::Eval::Runners::AgenticReview).not_to receive(:review_output)
     result = client.review_generated(**request, spec_code: suite.sub('eq(8)', 'eq(7)'))
     expect(result).to include(passed: false, verdict: 'revise')
+    expect(result[:stages]).not_to have_key(:quality_gate)
     expect(result.dig(:stages, :specs)).to include(passed: false, exit_code: 1, output: a_string_including('1 failure'))
   end
 
