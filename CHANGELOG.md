@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.36] - 2026-12-25
+
+### Added
+- Provide an explicit SpecRunner batch-verifier operation that delivers exact candidate bytes without auto-requiring them in the grading process. Bind inert delivery to actual native evidence, retain ordinary source loading by default, and leave scope authorization, independent approval and execution isolation requirements unchanged.
+
 ## [0.3.35] - 2026-12-25
 
 ### Added

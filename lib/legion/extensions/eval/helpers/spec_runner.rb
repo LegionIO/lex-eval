@@ -21,6 +21,11 @@ module Legion
           include Legion::Logging::Helper
           include Legion::Settings::Helper
 
+          # The admitted operation selects a bytes-only verifier, never a job flag.
+          def self.for_batch_verifier(**)
+            BatchVerifier.new(evidence: true)
+          end
+
           def initialize(evidence: false, source_snapshot: nil, **)
             @source_snapshot = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(snapshot: source_snapshot) unless source_snapshot.nil?
             @evidence = evidence == true || !@source_snapshot.nil?
@@ -43,7 +48,7 @@ module Legion
               else
                 File.binwrite(File.join(dir, 'generated.rb'), code)
               end
-              File.binwrite(File.join(dir, '.rspec'), "--require ./generated.rb\n")
+              File.binwrite(File.join(dir, '.rspec'), rspec_options)
               File.binwrite(File.join(dir, 'spec', 'generated_spec.rb'), spec_code)
               digests = source_digests(dir: dir) if @evidence
               status = execute(dir: dir, timeout: timeout, size: size)
@@ -57,6 +62,10 @@ module Legion
           end
 
           private
+
+          def rspec_options
+            "--require ./generated.rb\n"
+          end
 
           def execute(dir:, timeout:, size:)
             arguments = %w[exec rspec]
@@ -173,6 +182,21 @@ module Legion
           def failure(reason:, exit_code: -1)
             { passed: false, output: '', errors: reason, exit_code: exit_code }
           end
+
+          # The existing batch verifier owns candidate invocation. Its source
+          # remains data in the RSpec process; this does not provide OS isolation.
+          class BatchVerifier < SpecRunner
+            private
+
+            def rspec_options
+              ''
+            end
+
+            def source_digests(dir:)
+              super.merge(candidate_delivery: 'inert_file')
+            end
+          end
+          private_constant :BatchVerifier
         end
       end
     end

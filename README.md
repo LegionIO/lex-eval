@@ -75,6 +75,16 @@ every comparator and no lost prior positive. Equal totals or equivalent
 implementations tie; regression loses. Early disclosure invalidates blinding.
 Comparison outcomes never approve, publish or adopt code.
 
+When the admitted batch verifier reads candidate source as data and owns its
+public-interface invocation, select the actual operation with
+`SpecRunner.for_batch_verifier`. It preserves exact `generated.rb` bytes but
+does not auto-require that file in the RSpec grading process. Native evidence
+adds `candidate_delivery: 'inert_file'`; default SpecRunner loading is unchanged.
+Constructor or job payload delivery flags do not select this operation. The
+calling producer must still authenticate scope, admission, first attempt and
+the approved verifier before constructing it. This is data delivery, not an
+authorization grant or OS separation boundary.
+
 Private authenticated controller records require a separate execution boundary
 that denies candidate access to controller records and sealed oracles. A temporary
 directory, private HOME and Open3 alone do not provide that boundary. The API does
