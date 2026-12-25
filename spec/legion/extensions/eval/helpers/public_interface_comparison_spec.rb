@@ -75,6 +75,103 @@ RSpec.describe Legion::Extensions::Eval::Client, 'local public interface compari
     end
   end
 
+  context 'when the approved operation lacks one required keyword' do
+    let(:configuration) { super().merge(method: described_class.public_instance_method(:technical_findings)) }
+    let(:before) { "def fetch(out:, active_tenant:, since:, limit:)\n  out.technical_findings(since: since, limit: limit)\nend\n" }
+    let(:reference) { before.sub('findings(', 'findings(tenant_id: active_tenant, ') }
+    let(:candidate) { before.sub('limit: limit)', 'limit: limit, tenant_id: active_tenant)') }
+
+    it 'checks the reviewed caller binding independently of the keyword position without running the call' do
+      %w[active_tenant account_scope].each do |parameter|
+        original, reviewed, proposed = [before, reference, candidate].map { |source| source.gsub('active_tenant', parameter) }
+        report = compare(original: original, reviewed: reviewed, proposal: proposed)
+        expect(report).to include(status: :passed, verified: true, executed: false, method: 'static_public_interface')
+        expect(report.dig(:before, :checks)).to eq(scope: true, syntax: true, call_preserved: true, public_interface: false)
+        expect(report.dig(:candidate, :checks).values).to all(be(true))
+        expect(Legion::JSON.dump(report)).not_to match(/technical_findings|#{parameter}|tenant_id/)
+      end
+    end
+
+    it 'fails absent, crossed, misdirected and literal values even when Ruby would accept the keyword' do
+      changes = %w[account_scope since nil active_tenant.call].map { |value| candidate.sub('tenant_id: active_tenant', "tenant_id: #{value}") }
+      [before, *changes].each do |text|
+        result = compare(proposal: text)
+        expect(result).to include(status: :failed, verified: true, executed: false)
+        expect(result.dig(:candidate, :checks)).to eq(scope: true, syntax: true, call_preserved: true, public_interface: false)
+      end
+    end
+
+    it 'takes the binding from this reviewed reference even when another parameter is in scope' do
+      first = compare(proposal: candidate.sub('tenant_id: active_tenant', 'tenant_id: since'))
+      second = compare(proposal: candidate, reviewed: reference.sub('tenant_id: active_tenant', 'tenant_id: since'))
+      expect([first, second]).to all(include(status: :failed, verified: true))
+    end
+
+    it 'requires both the control and the proposal to preserve each existing value including the sign of zero' do
+      [['0.0', '-0.0'], ['150', '151'], ["'early'", "'late'"], [':day', ':week'], ['true', 'false'], %w[since limit]].each do |old, replacement|
+        original = before.sub('since: since', "since: #{old}")
+        fixed = reference.sub('since: since', "since: #{old}")
+        changed = fixed.sub("since: #{old}", "since: #{replacement}")
+        expect(compare(original: original, reviewed: fixed, proposal: fixed)).to include(status: :passed, executed: false)
+        expect(compare(original: original, reviewed: fixed, proposal: changed)).to include(status: :unassessed, executed: false)
+        expect(compare(original: original, reviewed: changed, proposal: changed)).to include(status: :unassessed, reason: :invalid_reference)
+      end
+    end
+
+    it 'handles positional inputs and shorthand keyword forwarding without revising an existing argument' do
+      reader = described_class.new(public_interface: configuration.merge(method: api.public_instance_method(:notify)))
+      original = "def send_notice(out, message, tag:)\n  out.notify(message)\nend\n"
+      reviewed = original.sub('notify(message)', 'notify(message, tag: tag)')
+      proposed = reviewed.sub('tag: tag', 'tag:')
+      expect(compare(original: original, reviewed: reviewed, proposal: proposed, reader: reader)).to include(status: :passed, executed: false)
+      changed = proposed.sub('notify(message', 'notify(tag')
+      expect(compare(original: original, reviewed: reviewed, proposal: changed, reader: reader)).to include(status: :unassessed)
+    end
+
+    it 'leaves an assignment or a nested shadowed binding unassessed' do
+      [before.sub('since: since', 'since: (active_tenant = since)'),
+       before.sub('out.technical', '[since].each { |active_tenant| out.technical').sub('limit: limit)', 'limit: limit) }')].each do |original|
+        reviewed = original.sub('findings(', 'findings(tenant_id: active_tenant, ')
+        expect(compare(original: original, reviewed: reviewed, proposal: reviewed)).to include(status: :unassessed, verified: false)
+      end
+    end
+
+    it 'withholds a grade for an unrelated edit to the caller, original arguments, operation or context file' do
+      changes = [
+        candidate.sub('def fetch', 'def other'), candidate.sub('limit: limit', 'limit: since'),
+        candidate.sub('out.', 'other.'), candidate.sub('technical_findings', 'search'), candidate.sub('out.', 'out&.'),
+        candidate.sub('since: since', 'independent_only: true, since: since'), candidate.sub('since: since', 'since: since, **opts'),
+        candidate.sub('since: since', 'since: since, tenant_id: since'), candidate.sub('out.', 'return; out.')
+      ]
+      changes.each do |text|
+        expect(compare(proposal: text)).to include(status: :unassessed, success: false, executed: false)
+      end
+      sources = { path => before, 'context/client.rb' => 'class Client; end' }
+      proposed = { path => candidate, 'context/client.rb' => 'class Replacement; end' }
+      expect(client.compare_fixtures(before: sources, candidate: proposed, reference: sources.merge(path => reference)))
+        .to include(status: :unassessed, success: false, executed: false)
+    end
+
+    it 'requires a single supported omission and an independent direct parameter read' do
+      controls = %w[absent nil active_tenant.call].map { |value| reference.sub('tenant_id: active_tenant', "tenant_id: #{value}") }
+      [before, reference.sub('limit: limit', 'limit: since'), *controls].each do |invalid|
+        expect(compare(reviewed: invalid)).to include(status: :unassessed, verified: false, reason: :invalid_reference)
+      end
+      [reference, before.sub('since: since, ', ''), before.sub('since: since, ', '**values, '),
+       before.sub('technical_findings', 'technical_finding')].each do |invalid|
+        expect(compare(original: invalid)).to include(status: :unassessed, verified: false)
+      end
+    end
+  end
+
+  it 'keeps nested literals in a missing-method repair while permitting argument spacing changes' do
+    original = "def display(out)\n  out.show([0.0, 9])\nend\n"
+    control = original.sub('show', 'info')
+    proposal = control.sub('0.0, 9', '0.0,9')
+    expect(compare(original: original, reviewed: control, proposal: proposal)).to include(status: :passed)
+    expect(compare(original: original, reviewed: control, proposal: proposal.sub('0.0', '-0.0'))).to include(status: :failed)
+  end
+
   it 'rejects a changed receiver, argument, condition, extra statement, nested call and uninvoked example' do
     mutations = [
       candidate.sub('out.info', 'other.info'),

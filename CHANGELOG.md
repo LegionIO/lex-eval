@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.28] - 2026-12-24
+
+### Added
+
+- Check one missing required keyword on an approved public call against the caller parameter selected by an independent review. Leave unrelated changes unassessed without running the proposal.
+
 ## [0.3.27] - 2026-12-24
 
 ### Fixed

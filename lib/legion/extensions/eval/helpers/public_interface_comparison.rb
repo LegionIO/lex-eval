@@ -76,13 +76,50 @@ module Legion
             { digests: digests, syntax: syntax, site: site }
           end
 
+          # A direct call to the approved member may have one missing required
+          # keyword. Only the independent reference selects its caller binding.
+          def baseline_sources(sources:, control:)
+            original = super
+            site = original&.dig(:site)
+            return original unless self.class::METHOD == Legion::Extensions::Eval::Helpers::SourceComparison::INTERFACE
+            return original unless trusted? && site && site[:direct] && site[:member] == @method.name && site[:parameters]&.include?(@receiver)
+
+            keyword = omitted_keyword(site: site)
+            return original unless keyword
+
+            original.merge(keyword: keyword, parameter: forwarded_parameter(site: control&.dig(:site), keyword: keyword))
+          end
+
+          def omitted_keyword(site:)
+            shape = arguments(site: site)
+            return unless shape && (shape[:positional] + shape[:keywords].values).all? { |node| simple_input?(node: node) }
+
+            missing = required_keywords(params: @method.parameters) - shape[:keywords].keys
+            missing.first if missing.one?
+          end
+
+          # Keyword order may vary only when the original arguments cannot
+          # reassign the caller parameter before it is read.
+          def simple_input?(node:)
+            node = node.value if node.is_a?(Prism::ImplicitNode)
+            node.is_a?(Prism::LocalVariableReadNode) || literal?(node: node)
+          end
+
+          def forwarded_parameter(site:, keyword:)
+            return unless site && site[:parameters]
+
+            value = arguments(site: site)&.dig(:keywords, keyword)
+            value = value.value if value.is_a?(Prism::ImplicitNode)
+            value.name if value.is_a?(Prism::LocalVariableReadNode) && value.depth.zero? && site[:parameters].include?(value.name)
+          end
+
           def control_error(baseline:, reviewed:, original:, **)
             return :invalid_measurement unless trusted?
             return :invalid_baseline unless baseline[:status] == :failed && baseline[:checks][:call_preserved]
 
             owner = @method.owner
             name = original[:site][:member]
-            return :invalid_baseline if owner.method_defined?(name) || owner.private_method_defined?(name)
+            return :invalid_baseline if !original[:keyword] && (owner.method_defined?(name) || owner.private_method_defined?(name))
             return :invalid_reference unless reviewed[:passed]
 
             nil
@@ -95,10 +132,11 @@ module Legion
             checks = {
               scope: scope, syntax: syntax,
               call_preserved: syntax && preserved?(files: files, original: original),
-              public_interface: syntax && supported?(site: files[:site])
+              public_interface: syntax && supported?(site: files[:site], original: original)
             }
             status = checks.values.all? ? :passed : :failed
             status = :unassessed unless present && trusted?
+            status = :unassessed if original&.key?(:keyword) && !checks[:call_preserved]
             { status: status, passed: status == :passed, checks: checks, source_digests: files ? files[:digests] : {} }
           end
 
@@ -107,10 +145,41 @@ module Legion
 
             current = files[:site]
             previous = original[:site]
-            return false unless current && previous && current[:surroundings] == previous[:surroundings]
+            return false unless current && previous && current[:surroundings] == previous[:surroundings] && current[:receiver] == previous[:receiver]
+            return preserved_inputs?(previous: previous, current: current, keyword: original[:keyword]) if original[:keyword]
 
-            arguments = previous[:arguments]
-            current[:receiver] == previous[:receiver] && (current[:arguments] in ^arguments)
+            same_input?(expected: previous[:arguments], actual: current[:arguments])
+          end
+
+          def preserved_inputs?(previous:, current:, keyword:)
+            return false unless current[:direct] && current[:member] == previous[:member]
+
+            old = arguments(site: previous)
+            new_call = arguments(site: current)
+            return false unless new_call && old[:keywords].keys == new_call[:keywords].keys - [keyword]
+
+            expected = old[:positional] + old[:keywords].values
+            actual = new_call[:positional] + new_call[:keywords].except(keyword).values
+            expected.size == actual.size && expected.each_with_index.all? { |value, index| same_input?(expected: value, actual: actual[index]) }
+          end
+
+          # Prism compares floats numerically, so its structural match alone
+          # accepts a changed sign on zero. Preserve literal and local tokens
+          # while still accepting changes to whitespace around the arguments.
+          def same_input?(expected:, actual:)
+            return false unless actual in ^expected
+            return true if expected.nil? || actual.slice == expected.slice
+
+            input_tokens(node: expected) == input_tokens(node: actual)
+          end
+
+          def input_tokens(node:)
+            tokens = []
+            node.breadth_first_search do |part|
+              tokens << part.slice if literal?(node: part) || part.is_a?(Prism::LocalVariableReadNode)
+              false
+            end
+            tokens
           end
 
           # Inspect complete statements only. A method name in a string,
@@ -128,7 +197,16 @@ module Legion
               end
               false
             end
-            sites.first if sites.one?
+            return unless sites.one?
+
+            site = sites.first
+            return site unless site[:direct] && site[:member] == @method.name
+
+            chain = program.tunnel(@line, site[:message_loc].start_column)
+            if chain in [*, Prism::DefNode => method, Prism::StatementsNode[body: [_]], Prism::CallNode]
+              site[:parameters] = method.parameters&.signature.to_a.filter_map { |kind, name| name if %i[req keyreq].include?(kind) }
+            end
+            site
           end
 
           def recognize(call:, source:)
@@ -160,13 +238,15 @@ module Legion
             (node.is_a?(Prism::LocalVariableReadNode) || (node.is_a?(Prism::CallNode) && node.variable_call?)) && node.name == @receiver
           end
 
-          def supported?(site:)
+          def supported?(site:, original:)
             return false unless site && site[:direct] && site[:member] == @method.name
 
             shape = arguments(site: site)
-            return false unless shape
+            return false unless shape && accepted?(shape: shape, member: @method)
+            return true unless original[:keyword]
 
-            accepted?(shape: shape, member: @method)
+            expected = original[:parameter]
+            !expected.nil? && expected == forwarded_parameter(site: site, keyword: original[:keyword])
           end
 
           def arguments(site:)
@@ -183,12 +263,16 @@ module Legion
             { positional: values, keywords: names.zip(entries.map(&:value)).to_h }
           end
 
+          def required_keywords(params:)
+            params.filter_map { |kind, key| key.to_s if kind == :keyreq }
+          end
+
           def counts(shape:, member:)
             params = member.parameters
             names = shape[:keywords].keys
             minimum = params.count { |kind, _| kind == :req }
             maximum = minimum + params.count { |kind, _| kind == :opt } unless params.any? { |kind, _| kind == :rest }
-            required = params.filter_map { |kind, key| key.to_s if kind == :keyreq }
+            required = required_keywords(params: params)
             optional = params.filter_map { |kind, key| key.to_s if kind == :key }
             extra = params.any? { |kind, _| kind == :keyrest } ? 0 : (names - required - optional).size
             { minimum: minimum, maximum: maximum, supplied: shape[:positional].size,
@@ -227,8 +311,7 @@ module Legion
             old = original[:positional] + original[:keywords].values
             new_values = proposal[:positional] + proposal[:keywords].values
             changes = old.each_index.reject do |index|
-              value = old[index]
-              new_values[index] in ^value
+              same_input?(expected: old[index], actual: new_values[index])
             end
             return unless changes.one?
 

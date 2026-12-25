@@ -264,7 +264,7 @@ unguarded empty-directory assertion, the report includes a
 The observation describes the host loader. It cannot change a grade,
 authorize another attempt or establish how the proposed source runs.
 
-### Verify a missing public method
+### Verify a missing public method or required keyword
 
 When a caller uses a missing method, a local reviewer can check one
 proposed repair against the real Ruby interface. First establish the
@@ -288,11 +288,20 @@ report.fetch(:candidate).fetch(:checks)
 Only the local constructor accepts this contract. The reviewer must
 supply a public `UnboundMethod` from a trusted class. Eval never resolves
 a class name from the proposed source, calls the method or runs the Ruby.
-The original call must use a missing member. A missing zero-argument
-accessor followed by one operation is also supported. The replacement
+For a missing member, Eval also recognizes a missing zero-argument
+accessor followed by one operation. The replacement
 must call the approved public method directly with the original arguments.
 Prism checks the argument syntax, positional count and keyword names.
 All source outside the selected call and all other files must stay intact.
+
+For an existing member, Eval 0.3.28 also checks one omitted required
+keyword. Use the same local contract and supply an independent reference
+that forwards a required caller parameter directly. The call must be the
+only statement in the method, with a required receiver parameter and
+only local reads or literals as existing inputs. For example, a reviewer
+can establish that `reader.fetch(limit: limit)` needs `tenant_id: account`.
+Forwarding a different value fails the check. Changing the receiver,
+operation, existing inputs or surrounding source leaves it unassessed.
 
 This check is limited to single-line statements with an ordinary dot
 receiver. Keep dynamic dispatch, forwarded arguments, blocks, native
