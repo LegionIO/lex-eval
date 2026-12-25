@@ -16,6 +16,97 @@ module Legion
           include Legion::JSON::Helper
           include Legion::Logging::Helper
 
+          def self.read_only(root:, bytes: 4_194_304, **)
+            ReadOnly.new(root: root, bytes: bytes)
+          end
+
+          class ReadOnly
+            include Legion::JSON::Helper
+            include Legion::Logging::Helper
+
+            def initialize(root:, bytes:, **)
+              @codec = Legion::Extensions::Eval::Helpers::ComparisonCodec
+              @bytes = bytes
+              validate_root!(root: root)
+              @root = File.realpath(root)
+              @key = read_key
+            end
+
+            def read(name:, **)
+              bytes = read_bytes(name: name)
+              envelope = json_load(bytes)
+              valid_shape = envelope.is_a?(Hash) && envelope.keys.sort == %i[authentication id payload] &&
+                            envelope[:payload].is_a?(Hash)
+              @codec.reject!(reason: :invalid_native_record) unless valid_shape
+
+              payload = envelope[:payload]
+              encoded = @codec.encode(value: payload)
+              expected = OpenSSL::HMAC.hexdigest('SHA256', @key, encoded)
+              valid = envelope[:id] == Digest::SHA256.hexdigest(encoded) &&
+                      envelope[:authentication].is_a?(String) &&
+                      envelope[:authentication].bytesize == expected.bytesize &&
+                      OpenSSL.fixed_length_secure_compare(envelope[:authentication], expected)
+              @codec.reject!(reason: :invalid_native_record) unless valid
+
+              { payload: payload, id: envelope[:id], record_sha256: Digest::SHA256.hexdigest(bytes), artifact: name }
+            rescue Legion::JSON::ParseError => e
+              handle_exception(e, level: :warn, operation: :read_only_comparison)
+              @codec.reject!(reason: :invalid_native_record)
+            end
+
+            private
+
+            def validate_root!(root:)
+              @codec.reject!(reason: :comparison_root_required) unless root.is_a?(String) &&
+                                                                       root.start_with?('/') && !root.include?("\0")
+              stat = File.lstat(root)
+              valid = stat.directory? && !stat.symlink? && stat.uid == ::Process.uid && stat.mode.nobits?(0o077)
+              @codec.reject!(reason: :private_comparison_root_required) unless valid
+            rescue Errno::ENOENT => e
+              handle_exception(e, level: :warn, operation: :read_only_root)
+              @codec.reject!(reason: :comparison_root_missing)
+            end
+
+            def read_key
+              path = File.join(@root, '.authentication-key')
+              stat = File.lstat(path)
+              valid = stat.file? && !stat.symlink? && stat.nlink == 1 && stat.uid == ::Process.uid &&
+                      (stat.mode & 0o7777) == 0o400
+              @codec.reject!(reason: :invalid_comparison_key) unless valid
+              File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
+                key = file.read(@bytes + 1)
+                @codec.reject!(reason: :invalid_comparison_key) unless key&.bytesize == 32
+                key
+              end
+            rescue Errno::ENOENT => e
+              handle_exception(e, level: :warn, operation: :read_only_key)
+              @codec.reject!(reason: :comparison_key_missing)
+            end
+
+            def read_bytes(name:)
+              @codec.reject!(reason: :invalid_record_name) unless name.is_a?(String) &&
+                                                                  name.match?(/\A[.a-z0-9_-]+\z/)
+              path = File.join(@root, name)
+              stat = File.lstat(path)
+              validate_file!(stat: stat)
+              File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
+                bytes = file.read(@bytes + 1)
+                @codec.reject!(reason: :comparison_record_too_large) unless bytes && bytes.bytesize <= @bytes
+                bytes
+              end
+            rescue Errno::ENOENT => e
+              handle_exception(e, level: :warn, operation: :read_only_record)
+              @codec.reject!(reason: :comparison_record_missing)
+            end
+
+            def validate_file!(stat:)
+              return if stat.file? && !stat.symlink? && stat.nlink == 1 && stat.uid == ::Process.uid &&
+                        stat.mode.nobits?(0o077)
+
+              @codec.reject!(reason: :invalid_comparison_file)
+            end
+          end
+
           def initialize(root:, bytes:, **)
             @codec = Legion::Extensions::Eval::Helpers::ComparisonCodec
             @codec.reject!(reason: :comparison_root_required) unless root.is_a?(String) && root.start_with?('/') && !root.include?("\0")
