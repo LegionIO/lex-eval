@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.38] - 2026-12-25
+
+### Added
+- Route opt-in Growth reviews through exact local vLLM provider, instance, model, positive output budget and one-attempt controls; reject incomplete pins before dispatch and preserve native review metadata.
+- Stage sealed batch-verifier input by digest without changing ordinary SpecRunner behavior.
+
 ## [0.3.37] - 2026-12-25
 
 ### Added

@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'digest/sha2'
+require 'tmpdir'
 
 RSpec.describe Legion::Extensions::Eval::Helpers::SpecRunner, 'batch source delivery' do
   let(:code) { 'module BatchDeliveryFixture; def self.call(value:) = value; end' }
@@ -12,6 +13,74 @@ RSpec.describe Legion::Extensions::Eval::Helpers::SpecRunner, 'batch source deli
         it('does not load the candidate in the grading process') { expect(defined?(::BatchDeliveryFixture)).to be_nil }
       end
     RUBY
+  end
+  let(:sealed_payload) { '{"expected":"trusted-value","secret":"do-not-report"}' }
+
+  let(:sealed_data) do
+    path = File.join(@sealed_root, 'input.json')
+    File.binwrite(path, sealed_payload)
+    { path: File.realpath(path), sha256: Digest::SHA256.hexdigest(sealed_payload) }
+  end
+
+  let(:sealed_suite) do
+    <<~RUBY
+      RSpec.describe 'sealed batch input' do
+        it('receives exact trusted input bytes') { expect(File.binread('tmp/transfer-data.json')).to eq(#{sealed_payload.dump}) }
+        it('does not load the candidate in the grading process') { expect(defined?(::BatchDeliveryFixture)).to be_nil }
+      end
+    RUBY
+  end
+
+  def sealed_runner
+    described_class.for_batch_verifier(sealed_data: sealed_data)
+  end
+
+  around do |example|
+    Dir.mktmpdir('lex-eval-sealed') do |root|
+      @sealed_root = root
+      example.run
+    end
+  end
+
+  it 'delivers exact pinned bytes to trusted checks without loading the candidate or leaking data' do
+    result = sealed_runner.run(code: "raise 'candidate must remain inert'", spec_code: sealed_suite)
+
+    expect(result[:passed]).to be true
+    expect(result[:output]).not_to include(sealed_payload, sealed_data[:path], sealed_data[:sha256])
+    expect(result[:errors]).not_to include(sealed_payload, sealed_data[:path], sealed_data[:sha256])
+  end
+
+  it 'rejects a missing or mismatched pin before starting the suite' do
+    expect(Process).not_to receive(:spawn)
+
+    missing = described_class.for_batch_verifier(sealed_data: sealed_data.merge(path: File.join(@sealed_root, 'missing.json')))
+                             .run(code: code, spec_code: "raise 'suite must not run'")
+    malformed = described_class.for_batch_verifier(sealed_data: { path: sealed_data[:path] })
+                               .run(code: code, spec_code: "raise 'suite must not run'")
+    wrong = described_class.for_batch_verifier(sealed_data: sealed_data.merge(sha256: '0' * 64))
+                           .run(code: code, spec_code: "raise 'suite must not run'")
+
+    [missing, malformed, wrong].each do |result|
+      expect(result).to include(passed: false, exit_code: -1, output: '')
+      expect(result[:errors]).not_to include(sealed_data[:path], sealed_data[:sha256], sealed_payload)
+    end
+  end
+
+  it 'fails if the pinned source drifts during verification' do
+    drift = '{"expected":"changed"}'
+    drift_suite = <<~RUBY
+      RSpec.describe 'drift' do
+        it 'changes the host input after staging' do
+          File.binwrite(#{sealed_data[:path].dump}, #{drift.dump})
+          expect(true).to be(true)
+        end
+      end
+    RUBY
+
+    result = sealed_runner.run(code: "raise 'candidate must remain inert'", spec_code: drift_suite)
+
+    expect(result[:errors]).not_to include(sealed_data[:path], sealed_data[:sha256], sealed_payload)
+    expect(result).to include(passed: false, exit_code: -1, output: '')
   end
 
   around do |example|

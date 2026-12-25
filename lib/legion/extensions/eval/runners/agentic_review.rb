@@ -29,7 +29,11 @@ module Legion
             required:   %i[confidence recommendation explanation]
           }.freeze
 
-          def review_output(input:, output:, review_prompt: nil, model: nil, provider: nil, **)
+          def review_output(input:, output:, review_prompt: nil, model: nil, provider: nil, **options)
+            instance = options[:instance]
+            max_tokens = options[:max_tokens]
+            maximum_attempts = options[:maximum_attempts]
+            include_metadata = options[:include_metadata] == true
             # legion-llm is an optional host service and can start after Eval.
             return failed_review(reason: 'LLM helper unavailable') unless defined?(Legion::LLM::Helper)
 
@@ -40,7 +44,8 @@ module Legion
             log.unknown "action=gaia_llm_call source=lex-eval operation=agentic_review api=structured input_bytes=#{prompt.bytesize}"
             result = llm_structured(
               messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
-              intent: { capability: :reasoning }, model: model, provider: provider,
+              intent: { capability: :reasoning }, model: model, provider: provider, instance: instance,
+              max_tokens: max_tokens, maximum_attempts: maximum_attempts, include_metadata: include_metadata,
               tools: [], tool_choice: { mode: :none }, debate: false,
               caller: { extension: 'lex-eval', operation: 'agentic_review',
                         requested_by: { type: :service, identity: 'eval', credential: :internal } }
@@ -50,6 +55,7 @@ module Legion
             return failed_review(reason: 'invalid review keys') unless result[:data].keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
 
             review = result[:data].transform_keys(&:to_sym)
+            review[:metadata] = result[:metadata] if result[:metadata].is_a?(Hash)
             return failed_review(reason: 'invalid review fields') unless valid_review?(review: review)
 
             review

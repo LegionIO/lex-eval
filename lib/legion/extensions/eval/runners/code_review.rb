@@ -11,6 +11,9 @@ module Legion
           extend self
           include Legion::Logging::Helper
 
+          PINNED_ROUTE_KEYS = %i[provider instance model max_tokens maximum_attempts].freeze
+          PINNED_CONTROL_KEYS = %i[instance max_tokens maximum_attempts].freeze
+
           def review_generated(code:, spec_code:, context: {}, review_k: nil, review_models: nil, **extra)
             perform_code_review(code: code, spec_code: spec_code, context: context, review_k: review_k,
                                 review_models: review_models, extra: extra)
@@ -138,9 +141,56 @@ module Legion
               return { passed: false, recommendation: 'reject', confidence: 0.0, issues: ['review_k must be a positive integer'] }
             end
 
+            route, route_error = pinned_review_route(models: models)
+            return unavailable_review(reason: route_error) if route_error
+            return llm_review(code, context, model_spec: route) if route
+
             return adversarial_llm_review(code, context, count: count, models: models) if count && count > 1
 
             llm_review(code, context, model_spec: build_model_assignments(1, models).first)
+          end
+
+          def pinned_review_route(models:)
+            return [nil, nil] unless models.is_a?(Array) && models.any? { |spec| pinned_route_spec?(spec) }
+            return [nil, 'a pinned review requires exactly one route'] unless models.one?
+
+            spec = models.first
+            return [nil, 'pinned review route must be a hash'] unless spec.is_a?(Hash)
+
+            normalized = normalize_review_model(spec)
+            missing = PINNED_ROUTE_KEYS.select { |key| blank_review_pin?(normalized[key]) }
+            return [nil, "pinned review route missing #{missing.join(', ')}"] unless missing.empty?
+
+            error = pinned_route_error(normalized)
+            return [nil, error] if error
+
+            [normalized.slice(*PINNED_ROUTE_KEYS), nil]
+          end
+
+          def pinned_route_spec?(spec)
+            spec.is_a?(Hash) && normalize_review_model(spec).keys.intersect?(PINNED_CONTROL_KEYS)
+          end
+
+          def normalize_review_model(spec)
+            spec.transform_keys { |key| key.respond_to?(:to_sym) ? key.to_sym : key }
+          end
+
+          def blank_review_pin?(value)
+            value.nil? || (value.is_a?(String) && value.strip.empty?)
+          end
+
+          def pinned_route_error(route)
+            return 'pinned review route provider, instance and model must be non-empty text' unless
+              %i[provider instance model].all? { |key| route[key].is_a?(String) || route[key].respond_to?(:to_sym) }
+            return 'pinned review route provider must be vllm' unless route[:provider].to_sym == :vllm
+            return 'pinned review route max_tokens must be a positive integer' unless route[:max_tokens].is_a?(Integer) && route[:max_tokens].positive?
+            return 'pinned review route maximum_attempts must be 1' unless route[:maximum_attempts] == 1
+
+            nil
+          end
+
+          def unavailable_review(reason:)
+            { passed: false, recommendation: 'reject', confidence: 0.0, error: reason, issues: [reason] }
           end
 
           def provider_available?(provider_sym)
@@ -235,12 +285,21 @@ module Legion
           end
 
           def llm_review(code, context, model_spec: nil)
+            normalized = model_spec&.transform_keys { |key| key.respond_to?(:to_sym) ? key.to_sym : key }
+            route = normalized&.slice(:instance, :max_tokens, :maximum_attempts) || {}
+            if normalized
+              _route, route_error = pinned_review_route(models: [normalized])
+              return unavailable_review(reason: route_error) if route_error
+            end
+
             result = Legion::Extensions::Eval::Runners::AgenticReview.review_output(
-              input:         context,
-              output:        code,
-              review_prompt: 'Review this generated Ruby code for correctness, safety, and Legion conventions.',
-              model:         model_spec&.dig(:model),
-              provider:      model_spec&.dig(:provider)
+              input:            context,
+              output:           code,
+              review_prompt:    'Review this generated Ruby code for correctness, safety, and Legion conventions.',
+              model:            normalized&.dig(:model),
+              provider:         normalized&.dig(:provider),
+              include_metadata: true,
+              **route
             )
 
             threshold = Legion::Extensions::Eval.settings[:review][:minimum_confidence]
@@ -253,11 +312,10 @@ module Legion
               recommendation: result[:recommendation],
               issues:         issues,
               confidence:     result[:confidence],
-              provider:       model_spec&.dig(:provider),
-              model:          model_spec&.dig(:model)
+              provider:       normalized&.dig(:provider),
+              model:          normalized&.dig(:model)
             }
-            review[:error] = result[:error] if result[:error]
-            review
+            review.merge!(route, result.slice(:error, :metadata))
           end
 
           def assess_quality(stages:, issues:, required:, threshold:)

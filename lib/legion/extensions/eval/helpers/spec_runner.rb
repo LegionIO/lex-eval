@@ -22,8 +22,8 @@ module Legion
           include Legion::Settings::Helper
 
           # The admitted operation selects a bytes-only verifier, never a job flag.
-          def self.for_batch_verifier(**)
-            BatchVerifier.new(evidence: true)
+          def self.for_batch_verifier(sealed_data: nil, **)
+            BatchVerifier.new(sealed_data: sealed_data)
           end
 
           def initialize(evidence: false, source_snapshot: nil, **)
@@ -183,13 +183,54 @@ module Legion
             { passed: false, output: '', errors: reason, exit_code: exit_code }
           end
 
-          # The existing batch verifier owns candidate invocation. Its source
-          # remains data in the RSpec process; this does not provide OS isolation.
+          # The admitted batch verifier keeps candidate bytes inert and stages
+          # only the separately pinned input for trusted checks.
           class BatchVerifier < SpecRunner
+            def initialize(sealed_data:, **)
+              super(evidence: true)
+              return if sealed_data.nil?
+
+              @sealed_data = if sealed_data in { path: String => path, sha256: String => digest, **nil }
+                               { path: path.dup.freeze, sha256: digest.dup.freeze }.freeze
+                             else
+                               {}
+                             end
+            end
+
             private
 
             def rspec_options
               ''
+            end
+
+            def execute(dir:, timeout:, size:)
+              return super unless @sealed_data
+
+              path, digest = @sealed_data.values_at(:path, :sha256)
+              limit = settings[:review][:project_input_bytes]
+              raise IOError unless limit.is_a?(Integer) && limit.positive? && path && File.realpath(path) == path
+
+              bytes = pinned_bytes(path: path, digest: digest, limit: limit)
+              json_load(bytes)
+              destination = File.join(dir, 'tmp', 'transfer-data.json')
+              File.binwrite(destination, bytes)
+              File.chmod(0o400, destination)
+              status = super
+              pinned_bytes(path: destination, digest: digest, limit: limit)
+              pinned_bytes(path: path, digest: digest, limit: limit)
+              status
+            rescue ArgumentError, IOError, SystemCallError, Legion::JSON::ParseError => e
+              handle_exception(e, level: :warn, operation: :batch_verifier_input)
+              raise IOError, 'invalid sealed verifier input', cause: nil
+            end
+
+            def pinned_bytes(path:, digest:, limit:)
+              raise IOError unless File.lstat(path).file? && File.size(path).between?(1, limit)
+
+              bytes = File.binread(path, limit + 1)
+              raise IOError unless bytes && bytes.bytesize <= limit && Digest::SHA256.hexdigest(bytes) == digest
+
+              bytes
             end
 
             def source_digests(dir:)

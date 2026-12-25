@@ -70,6 +70,19 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(result[:recommendation]).to eq('reject')
       expect(result[:explanation]).to include('JSON parse failed')
     end
+    it 'forwards exact native route controls and retains terminal metadata' do
+      metadata = { request_id: 'req-local', tokens: { input: 4, output: 8 }, routing: { provider: :vllm, instance: 'helios-0001', model: 'reviewer' } }
+      allow(Legion::LLM).to receive(:structured).and_return({ data: review_result, valid: true, metadata: metadata })
+
+      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, instance: 'helios-0001',
+                                  model: 'reviewer', max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
+
+      expect(result).to include(review_result.merge(metadata: metadata))
+      expect(Legion::LLM).to have_received(:structured).with(
+        hash_including(provider: :vllm, instance: 'helios-0001', model: 'reviewer',
+                       max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
+      )
+    end
   end
 
   describe '#review_with_escalation' do
