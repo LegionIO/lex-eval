@@ -54,7 +54,8 @@ module Legion
 
             # Stage 4: LLM review (optional)
             if validation && validation[:llm_review]
-              stages[:llm_review] = review_panel(code: code, context: context, count: review_k || validation[:review_k],
+              review_context = measured_review_context(context: context, stages: stages)
+              stages[:llm_review] = review_panel(code: code, context: review_context, count: review_k || validation[:review_k],
                                                  models: review_models || validation[:review_models])
               issues.concat(stages[:llm_review][:issues])
             end
@@ -85,6 +86,15 @@ module Legion
           end
 
           private
+
+          def measured_review_context(context:, stages:)
+            return context unless @measured_review_context
+
+            measured = stages.transform_values { |stage| stage.slice(:passed, :exit_code, :evidence) }
+            return { supplied_context: context, native_measured_stages: measured } unless context.is_a?(Hash)
+
+            context.except(:native_measured_stages, 'native_measured_stages').merge(native_measured_stages: measured)
+          end
 
           def complete_review(stages:, issues:, validation:, code:, spec_code:, extra:)
             # An installed Factory can provide an advisory score. Requiring it is explicit.

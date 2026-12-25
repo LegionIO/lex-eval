@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.32] - 2026-12-25
+
+### Added
+- Let a trusted local client opt into forwarding actual sanitized syntax, security, and spec measurements to the existing model review context. Preserve complete code, ordinary defaults, and independent approval policy without forwarding test bodies, expected values, or error details.
+
 ## [0.3.31] - 2026-12-25
 
 ### Added

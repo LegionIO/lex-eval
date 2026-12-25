@@ -18,7 +18,10 @@ module Legion
           @db = db
           @opts = opts
           # Only the local constructor can opt in. Job arguments never grant execution.
-          @local_spec_runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: opts[:spec_evidence] == true) if opts[:trusted_specs] == true
+          @measured_review_context = opts[:trusted_specs] == true && opts[:measured_review_context] == true
+          if opts[:trusted_specs] == true
+            @local_spec_runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: opts[:spec_evidence] == true || @measured_review_context)
+          end
           measured = opts[:comparison] == Legion::Extensions::Eval::Helpers::SourceComparison::MEASURED
           return if public_interface.nil? && !measured
 

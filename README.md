@@ -162,6 +162,16 @@ when admission fails). It requires the host's `run_specs: true` switch and
 always runs the existing syntax and security checks before the spec runner.
 A behavioral pass grants no approval; `review_generated` retains its existing policy.
 
+For an evidence-aware model review, construct the trusted client with
+`measured_review_context: true`. This also collects native spec evidence and adds
+`native_measured_stages` to the existing `context` immediately before model review.
+Only actual stage pass flags, exit code, and sanitized execution evidence enter
+that field. Test bodies, expected values, descriptions, and error details are omitted.
+The complete code and all existing review and approval controls remain unchanged.
+Other supplied context remains caller data; the host must bind source changes,
+assembly boundaries, and dependency versions to authentic artifacts. Runner arguments
+and truthy strings cannot enable this option.
+
 The client runs the complete fixture suite in a private temporary directory
 using the active, locked Bundler project with RSpec installed. It gives the
 child a separate process group, a temporary home and an explicit environment.
