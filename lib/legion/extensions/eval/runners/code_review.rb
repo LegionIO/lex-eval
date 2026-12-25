@@ -12,6 +12,11 @@ module Legion
           include Legion::Logging::Helper
 
           def review_generated(code:, spec_code:, context: {}, review_k: nil, review_models: nil, **extra)
+            perform_code_review(code: code, spec_code: spec_code, context: context, review_k: review_k,
+                                review_models: review_models, extra: extra)
+          end
+
+          def perform_code_review(code:, spec_code:, context:, review_k:, review_models:, extra:, project_runner: nil)
             # The optional MCP service owns the existing codegen validation switches.
             validation = Legion::Settings.dig(:codegen, :self_generate, :validation)
             stages = {}
@@ -41,7 +46,11 @@ module Legion
 
             # Mind Growth submits no spec body. An explicitly supplied suite
             # must provide evidence when the host requires spec checks.
-            specs = run_specs(code: code, spec_code: spec_code, validation: validation)
+            specs = if project_runner
+                      project_runner.run(code: code)
+                    else
+                      run_specs(code: code, spec_code: spec_code, validation: validation)
+                    end
             if specs
               stages[:specs] = specs
               unless specs[:passed]
@@ -63,6 +72,7 @@ module Legion
             complete_review(stages: stages, issues: issues, validation: validation,
                             code: code, spec_code: spec_code, extra: extra)
           end
+          private :perform_code_review
 
           # A trusted local measurement is behavioral evidence, never approval.
           def evaluate_behavior(code:, spec_code:, **)
@@ -86,6 +96,11 @@ module Legion
           end
 
           private
+
+          def review_project_file(code:, context:, runner:)
+            perform_code_review(code: code, spec_code: nil, context: context, review_k: nil, review_models: nil,
+                                extra: {}, project_runner: runner)
+          end
 
           def measured_review_context(context:, stages:)
             return context unless @measured_review_context

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.34] - 2026-12-25
+
+### Added
+- Let trusted local hosts review a complete candidate project before publishing any changed file. Pin the original tree and full candidate overlay, check every change for syntax/security before existing isolated Exec project tests, preserve ordinary independent review policy, and return source/spec/config identities without source bodies. Require explicitly approved verification roots; never publish or load project code in the controller.
+
 ## [0.3.33] - 2026-12-25
 
 ### Added

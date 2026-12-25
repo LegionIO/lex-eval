@@ -3,7 +3,7 @@
 module Legion
   module Extensions
     module Eval
-      VERSION = '0.3.33'
+      VERSION = '0.3.34'
     end
   end
 end

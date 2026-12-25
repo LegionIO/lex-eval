@@ -56,6 +56,17 @@ module Legion
           comparison.compare(before: before, candidate: candidate, reference: reference)
         end
 
+        # Only trusted host construction grants project/spec execution capability.
+        def review_project(path:, sources:, context: {}, **)
+          return { success: false, verdict: 'reject', reason: :trusted_project_required } unless @opts[:trusted_specs] == true
+
+          require 'legion/extensions/eval/helpers/project_review'
+
+          Legion::Extensions::Eval::Helpers::ProjectReview.new(roots: @opts[:project_roots]).call(
+            path: path, sources: sources, context: context
+          )
+        end
+
         def comparison_contract(method:, **)
           Legion::Extensions::Eval::Helpers::SourceComparison.contract(method: method)
         end

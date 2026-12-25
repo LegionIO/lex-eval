@@ -1,5 +1,45 @@
 # lex-eval
 
+## Trusted local project review
+
+An operator-owned build host can review a complete first-party project before
+publishing candidate files. This is a host constructor capability, not a runner
+argument or an approval grant:
+
+```ruby
+client = Legion::Extensions::Eval::Client.new(
+  trusted_specs: true, project_roots: [approved_project_path]
+)
+result = client.review_project(
+  path: approved_project_path,
+  sources: { 'lib/example/runner.rb' => candidate_bytes },
+  context: { source: :approved_build }
+)
+```
+
+Every supplied change receives syntax and security checks before execution.
+The host stages one complete candidate overlay in a private copy, preserving
+the project's spec helpers, relative paths, configuration, Gemfile and lockfile.
+Existing local-only Exec `verify_project` runs its full RSpec and RuboCop checks.
+Each file then receives the ordinary configured independent review and quality
+gates using that same verified snapshot. Nothing is written to the input project
+or loaded into the controller. A failed test or rejected review cannot approve.
+
+The result includes `success`, `verdict`, per-target absolute `files_sha256`,
+candidate `project_sha256`, `spec_sha256`, and complete original relative
+`input_pins`, plus sanitized `reviews` and the actual Exec `verification` result.
+The publisher must recheck these pins before writing the complete approved batch.
+Review results omit full code/spec bodies. Missing capabilities, bundle lock,
+specs, local Exec, required test policy, stale files, links or private environment
+files fail closed. `review.project_file_limit` and `review.project_input_bytes`
+bound the snapshot.
+
+The approved root must match an explicit `project_roots` entry. Exec must be
+installed, enabled and local-only. Specs and configuration must be trusted;
+temporary files and a private HOME are not an OS sandbox for arbitrary code.
+This API does not change `review_generated`, create owner approval, publish a
+product, or establish the separate authenticated blind-comparison contract.
+
 LLM output evaluation framework for LegionIO. Provides LLM-as-judge and code-based evaluators for scoring LLM outputs against expected results, with per-row results and summary statistics.
 
 ## Overview

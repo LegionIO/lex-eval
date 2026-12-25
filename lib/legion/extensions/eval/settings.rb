@@ -13,6 +13,8 @@ module Legion
           review: {
             spec_timeout_seconds:    30,
             spec_output_bytes:       1_048_576,
+            project_input_bytes:     5_242_880,
+            project_file_limit:      512,
             minimum_confidence:      0.5,
             light_review_confidence: 0.6,
             auto_approve_confidence: 0.9,
