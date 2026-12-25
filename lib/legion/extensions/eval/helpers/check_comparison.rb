@@ -61,19 +61,22 @@ module Legion
               return unassessed(reason: :blinding_violation) if @store.exists?(name: 'early-origin.json')
 
               previous = @store.read(name: 'scorecard.json')
-              return score_result(record: previous) if previous
+              return score_result(record: previous, terminal: true) if previous
 
               vectors = @definition[:order].map { |slot| @store.read(name: "vector-#{slot_key(slot: slot)}.json") }
               return unassessed(reason: :missing_vectors) if vectors.any?(&:nil?)
 
               payload = score_payload(plan_id: plan_id, vectors: vectors)
-              score_result(record: @store.write(name: 'scorecard.json', payload: payload))
+              score_result(record: @store.write(name: 'scorecard.json', payload: payload), terminal: false)
             end
           end
 
           def decide(plan_id:, reveal:, **)
             @store.synchronize do
               load_plan!(plan_id: plan_id)
+              recorded = @store.read(name: 'decision.json')
+              return decision_result(record: recorded, terminal: true) if recorded
+
               scorecard = @store.read(name: 'scorecard.json')
               unless scorecard
                 @store.write(name: 'early-origin.json', payload: { plan_id: plan_id, event: 'early_origin_disclosure' })
@@ -89,8 +92,8 @@ module Legion
               prior_losses = scorecard[:payload][:lost_prior_positives][subject.to_sym]
               status, reason = decision_status(reveal: reveal, scores: scores, prior_losses: prior_losses)
               record = @store.write(name: 'decision.json', payload: { plan_id: plan_id, scorecard_id: scorecard[:id],
-                                                                    status: status, reason: reason, subject_arm_id: subject })
-              record[:payload].merge(decision_id: record[:id], record_sha256: record[:record_sha256])
+                                                                      status: status, reason: reason, subject_arm_id: subject })
+              decision_result(record: record, terminal: false)
             end
           end
 
@@ -198,10 +201,14 @@ module Legion
               frozen_at: record[:payload][:frozen_at] }
           end
 
-          def score_result(record:)
+          def score_result(record:, terminal:)
             payload = record[:payload]
             { status: payload[:status], plan_id: payload[:plan_id], scores: payload[:scores].transform_keys(&:to_s),
-              scorecard_id: record[:id], record_sha256: record[:record_sha256] }
+              scorecard_id: record[:id], record_sha256: record[:record_sha256], terminal: terminal }
+          end
+
+          def decision_result(record:, terminal:)
+            record[:payload].merge(decision_id: record[:id], record_sha256: record[:record_sha256], terminal: terminal)
           end
 
           def validate_reveal!(reveal:)

@@ -242,4 +242,17 @@ RSpec.describe Legion::Extensions::Eval::Client, 'native blind check comparison 
     File.open(target, 'a') { |file| file.write("\n# changed after freeze\n") }
     expect(attempt(**plan[:order].first, answer: 1)[:result]).to include(status: 'unassessed', reason: 'control_changed')
   end
+  it 'returns a recorded decision terminally without re-grading it' do
+    populate
+    score = client.score_check_comparison(plan_id: frozen_plan.fetch(:plan_id))
+    decision = client.decide_check_comparison(plan_id: frozen_plan.fetch(:plan_id), reveal: reveal)
+    expect(decision).to include(status: 'win', terminal: false)
+
+    replay = client.decide_check_comparison(plan_id: frozen_plan.fetch(:plan_id), reveal: reveal)
+    expect(replay).to include(status: 'win', terminal: true, decision_id: decision[:decision_id],
+                              record_sha256: decision[:record_sha256])
+    expect(client.score_check_comparison(plan_id: frozen_plan.fetch(:plan_id))).to include(
+      scorecard_id: score[:scorecard_id], terminal: true
+    )
+  end
 end

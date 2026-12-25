@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.37] - 2026-12-25
+
+### Added
+- Make comparison verdicts terminal after persistence and add a read-only authenticated comparison-store API that verifies existing records without creating roots, keys, or artifacts. Preserve blind scorecard ordering, immutable records, and late-origin reveal checks.
+
 ## [0.3.36] - 2026-12-25
 
 ### Added
