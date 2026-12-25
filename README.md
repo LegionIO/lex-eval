@@ -155,6 +155,13 @@ native RSpec example across source variants. Descriptions, exceptions, expected
 values, file paths, and source text are omitted. Runner arguments cannot enable
 this option. Evidence does not change the existing pass rule or authorize execution.
 
+For a deterministic measurement without model review or an approval verdict,
+call `local.evaluate_behavior(code: code, spec_code: specs)` on the same trusted
+client. It returns only `passed` and actual `stages` (plus a refusal `reason`
+when admission fails). It requires the host's `run_specs: true` switch and
+always runs the existing syntax and security checks before the spec runner.
+A behavioral pass grants no approval; `review_generated` retains its existing policy.
+
 The client runs the complete fixture suite in a private temporary directory
 using the active, locked Bundler project with RSpec installed. It gives the
 child a separate process group, a temporary home and an explicit environment.

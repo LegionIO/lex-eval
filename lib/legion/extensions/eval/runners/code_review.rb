@@ -63,6 +63,27 @@ module Legion
                             code: code, spec_code: spec_code, extra: extra)
           end
 
+          # A trusted local measurement is behavioral evidence, never approval.
+          def evaluate_behavior(code:, spec_code:, **)
+            stages = {}
+            return { passed: false, stages: stages, reason: :trusted_specs_required } unless @local_spec_runner
+            unless valid_source?(code: code, spec_code: spec_code) && spec_code.is_a?(String) && !spec_code.strip.empty?
+              return { passed: false, stages: stages, reason: :invalid_behavior_input }
+            end
+
+            validation = Legion::Settings.dig(:codegen, :self_generate, :validation)
+            return { passed: false, stages: stages, reason: :spec_execution_disabled } unless validation && validation[:run_specs] == true
+
+            stages[:syntax] = check_syntax(code, spec_code)
+            return { passed: false, stages: stages } unless stages[:syntax][:passed]
+
+            stages[:security] = check_security(code)
+            return { passed: false, stages: stages } unless stages[:security][:passed]
+
+            stages[:specs] = run_specs(code: code, spec_code: spec_code, validation: validation)
+            { passed: stages[:specs][:passed] == true, stages: stages }
+          end
+
           private
 
           def complete_review(stages:, issues:, validation:, code:, spec_code:, extra:)
