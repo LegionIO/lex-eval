@@ -132,6 +132,23 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_experiment' do
+    # The two reviewers agreed on which retrieval log was truthful.
+    # The first gave both verdicts the same confidence. The second was
+    # slightly more confident in the rejection than in the approval.
+    [[0.95, 0.95], [0.99, 0.98]].each do |negative, positive|
+      it "chooses the accurate retrieval log with confidences #{negative} and #{positive}" do
+        rejected = { recommendation: 'reject', confidence: negative, explanation: 'Missing the failure reason.' }
+        approved = { recommendation: 'approve', confidence: positive, explanation: 'The reason matches the result.' }
+        allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: rejected }, { valid: true, data: approved })
+
+        result = host.review_experiment(input:    'An ambiguous filename prevented retrieval.',
+                                        output_a: 'status=completed chunks=0',
+                                        output_b: 'status=failed chunks=0 reason=ambiguous_source_label')
+
+        expect(result).to include(reviewed: true, winner: :b, delta: (negative - positive).round(3))
+      end
+    end
+
     [
       ['reject', 0.99, 'approve', 0.82, :b],
       ['approve', 0.82, 'reject', 0.99, :a],
