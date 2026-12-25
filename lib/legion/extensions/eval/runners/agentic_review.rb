@@ -41,6 +41,7 @@ module Legion
             result = llm_structured(
               messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
               intent: { capability: :reasoning }, model: model, provider: provider,
+              tools: [], tool_choice: { mode: :none }, debate: false,
               caller: { extension: 'lex-eval', operation: 'agentic_review',
                         requested_by: { type: :service, identity: 'eval', credential: :internal } }
             )
@@ -81,13 +82,7 @@ module Legion
             conf_b = review_b[:confidence] || 0.0
             delta = (conf_a - conf_b).round(3)
 
-            winner = if delta.abs < Legion::Extensions::Eval.settings[:review][:experiment_tie_margin]
-                       :tie
-                     elsif conf_a > conf_b
-                       :a
-                     else
-                       :b
-                     end
+            winner = experiment_winner(left: review_a[:recommendation], right: review_b[:recommendation], delta:)
 
             { reviewed: true,
               winner:   winner,
@@ -102,6 +97,20 @@ module Legion
           end
 
           private
+
+          # A confident rejection is still a rejection. Preserve the signed
+          # confidence delta for callers comparing the original reviews.
+          def experiment_winner(left:, right:, delta:)
+            if left != right
+              return :a if left == 'approve' || right == 'reject'
+
+              return :b
+            end
+            return :tie unless left == 'approve'
+            return :tie if delta.zero? || delta.abs < Legion::Extensions::Eval.settings[:review][:experiment_tie_margin]
+
+            delta.positive? ? :a : :b
+          end
 
           def valid_review?(review:)
             confidence = review[:confidence]

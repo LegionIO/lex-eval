@@ -28,7 +28,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(described_class.review_output(input: 'query', output: 'answer')).to eq(review_result)
       expect(logger).to have_received(:unknown).once.with(a_string_including('source=lex-eval', 'operation=agentic_review', 'api=structured'))
       expect(Legion::LLM).to have_received(:structured).once.with(
-        hash_including(caller:   a_hash_including(extension: 'lex-eval', requested_by: a_hash_including(type: :service)),
+        hash_including(tools: [], tool_choice: { mode: :none }, debate: false,
+                       caller: a_hash_including(extension: 'lex-eval', requested_by: a_hash_including(type: :service)),
                        messages: [a_hash_including(content: a_string_including('query', 'answer'))])
       )
     end
@@ -131,6 +132,27 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_experiment' do
+    [
+      ['reject', 0.99, 'approve', 0.82, :b],
+      ['approve', 0.82, 'reject', 0.99, :a],
+      ['revise', 0.98, 'approve', 0.97, :b],
+      ['reject', 0.97, 'revise', 0.81, :b],
+      ['reject', 0.96, 'reject', 0.70, :tie],
+      ['revise', 0.61, 'revise', 0.88, :tie],
+      ['approve', 0.76, 'approve', 0.91, :b]
+    ].each do |a, ca, b, cb, winner|
+      it "compares #{a} at #{ca} with #{b} at #{cb} without treating confidence as approval" do
+        first = { recommendation: a, confidence: ca, explanation: 'First review' }
+        second = { recommendation: b, confidence: cb, explanation: 'Second review' }
+        allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: first }, { valid: true, data: second })
+        result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', provider: 'vllm', model: 'model-a')
+        expect(result).to include(reviewed: true, winner: winner, delta: (ca - cb).round(3), review_a: first, review_b: second)
+        expect(Legion::LLM).to have_received(:structured).twice.with(
+          hash_including(model: 'model-a', provider: 'vllm', tools: [], tool_choice: { mode: :none }, debate: false)
+        )
+      end
+    end
+
     it 'does not report two missing reviews as a tie' do
       allow(Legion::LLM).to receive(:started?).and_return(false)
       result = host.review_experiment(input: 'q', output_a: 'first', output_b: 'second')

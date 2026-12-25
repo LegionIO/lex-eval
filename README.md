@@ -93,6 +93,15 @@ result = client.review_with_escalation(input: 'q', output: 'a')
 # => { action: :full_review, escalated: true, priority: :high, ... }  (reject or confidence below 0.6)
 ```
 
+The reviewer evaluates only the supplied input and output. It cannot start
+another tool call or debate. `review_experiment` compares the two
+recommendations first. An approval outranks a revision, and a revision
+outranks a rejection. Equal non-approvals tie. For two approvals,
+`review.experiment_tie_margin` controls when confidence breaks a tie.
+The returned `delta` is always the first confidence minus the second.
+Its sign alone cannot identify the winner. A missing review produces no
+winner. A comparison never authorizes execution or deployment.
+
 ## Generated code review
 
 Mind Growth and the Codegen subscriber call `Runners::CodeReview.review_generated`.

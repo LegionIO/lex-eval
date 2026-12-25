@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.29] - 2026-12-24
+
+### Fixed
+- Compare recommendations before confidence in paired reviews. A confident rejection can no longer win over an approval. Keep the original reviews and signed confidence delta.
+- Review only the supplied evidence using the standard structured call with tools and debate disabled. Preserve the requested provider and model.
+
 ## [0.3.28] - 2026-12-24
 
 ### Added
