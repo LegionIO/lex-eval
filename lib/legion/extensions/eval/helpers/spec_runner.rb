@@ -2,6 +2,7 @@
 
 require 'rbconfig'
 require 'tmpdir'
+require 'digest/sha2'
 require 'legion/json'
 require 'legion/logging'
 require 'legion/extensions/eval/settings'
@@ -13,9 +14,15 @@ module Legion
         # The local client supplies trusted fixtures. A temporary directory
         # isolates each suite's files but cannot sandbox arbitrary Ruby.
         class SpecRunner
+          EXAMPLE_STATUSES = %w[passed failed pending].freeze
+
           include Legion::JSON::Helper
           include Legion::Logging::Helper
           include Legion::Settings::Helper
+
+          def initialize(evidence: false, **)
+            @evidence = evidence == true
+          end
 
           def run(code:, spec_code:, **)
             return failure(reason: 'nonempty code and specs are required') if code.strip.empty? || spec_code.strip.empty?
@@ -32,10 +39,11 @@ module Legion
               File.binwrite(File.join(dir, 'generated.rb'), code)
               File.binwrite(File.join(dir, '.rspec'), "--require ./generated.rb\n")
               File.binwrite(File.join(dir, 'spec', 'generated_spec.rb'), spec_code)
+              digests = source_digests(dir: dir) if @evidence
               status = execute(dir: dir, timeout: timeout, size: size)
               return failure(reason: "specs timed out after #{timeout}s") unless status
 
-              report(dir: dir, status: status, size: size)
+              report(dir: dir, status: status, size: size, digests: digests)
             end
           rescue IOError, SystemCallError, Legion::JSON::ParseError => e
             handle_exception(e, level: :warn, operation: :run_specs)
@@ -79,18 +87,63 @@ module Legion
             }
           end
 
-          def report(dir:, status:, size:)
+          def report(dir:, status:, size:, digests:)
             exit_code = status.exitstatus
             return failure(reason: 'spec process terminated') unless exit_code
 
             path = File.join(dir, 'tmp', 'rspec_results.json')
             return failure(reason: 'missing spec report', exit_code: exit_code) unless File.file?(path) && File.size(path).between?(1, size)
 
-            result = json_load(File.binread(path, size))
+            bytes = File.binread(path, size)
+            result = json_load(bytes)
             return failure(reason: 'invalid spec report', exit_code: exit_code) unless result.is_a?(Hash) && result[:summary].is_a?(Hash)
 
             passed = status.success? && verified?(result: result)
-            { passed: passed, output: result[:summary_line].to_s, errors: passed ? '' : 'specs failed or no example passed', exit_code: exit_code }
+            response = { passed: passed, output: result[:summary_line].to_s, errors: passed ? '' : 'specs failed or no example passed', exit_code: exit_code }
+            return response unless @evidence
+
+            evidence = execution_evidence(dir: dir, status: status, result: result, bytes: bytes, digests: digests)
+            return failure(reason: 'spec evidence does not match execution', exit_code: exit_code) unless evidence
+
+            response.merge(evidence: evidence)
+          end
+
+          def source_digests(dir:)
+            { code_sha256: Digest::SHA256.file(File.join(dir, 'generated.rb')).hexdigest,
+              spec_sha256: Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest }
+          end
+
+          def execution_evidence(dir:, status:, result:, bytes:, digests:)
+            return unless digests == source_digests(dir: dir) && status.pid.is_a?(Integer) && status.pid.positive?
+
+            rows = result[:examples]
+            counts = evidence_counts(result: result, rows: rows)
+            return unless counts
+
+            examples = rows.map do |row|
+              { id: Digest::SHA256.hexdigest(json_dump([digests[:spec_sha256], row[:id]])), status: row[:status] }
+            end
+            evidence = digests.merge(pid: status.pid, exit_code: status.exitstatus, report_sha256: Digest::SHA256.hexdigest(bytes),
+                                     counts: counts, examples: examples)
+            evidence.merge(evidence_sha256: Digest::SHA256.hexdigest(json_dump(evidence)))
+          end
+
+          def evidence_counts(result:, rows:)
+            counts = result[:summary].values_at(:example_count, :failure_count, :pending_count, :errors_outside_of_examples_count)
+            return unless counts.all? { |value| value.is_a?(Integer) && value >= 0 }
+            return unless evidence_rows?(rows: rows) && rows.size == counts.first
+            return unless rows.map { |row| row[:id] }.uniq.size == rows.size
+
+            passed, failed, pending = EXAMPLE_STATUSES.map { |state| rows.count { |row| row[:status] == state } }
+            return unless counts.values_at(1, 2) == [failed, pending]
+
+            { examples: counts.first, passed: passed, failures: failed, pending: pending, errors: counts.last }
+          end
+
+          def evidence_rows?(rows:)
+            rows.is_a?(Array) && rows.all? do |row|
+              row.is_a?(Hash) && row[:id].is_a?(String) && !row[:id].empty? && EXAMPLE_STATUSES.include?(row[:status])
+            end
           end
 
           def verified?(result:)

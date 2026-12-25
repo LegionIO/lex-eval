@@ -146,6 +146,15 @@ result = local.review_generated(
 result.dig(:stages, :specs)
 ```
 
+Construct the trusted client with `spec_evidence: true` to also receive
+`stages[:specs][:evidence]`. It contains opaque example IDs and statuses,
+reconciled counts (`examples`, `passed`, `failures`, `pending`, and suite
+`errors`), the actual child PID and exit code, and SHA256 digests of the code,
+suite, native report, and evidence. IDs stay stable for the same suite and
+native RSpec example across source variants. Descriptions, exceptions, expected
+values, file paths, and source text are omitted. Runner arguments cannot enable
+this option. Evidence does not change the existing pass rule or authorize execution.
+
 The client runs the complete fixture suite in a private temporary directory
 using the active, locked Bundler project with RSpec installed. It gives the
 child a separate process group, a temporary home and an explicit environment.

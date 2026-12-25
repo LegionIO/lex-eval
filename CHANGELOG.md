@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.30] - 2026-12-25
+
+### Added
+- Let a trusted local spec client opt into opaque per-example statuses and reconciled counts bound to the actual child PID and source, suite, and report digests. Omit descriptions, exceptions, expected values, and source text; preserve the default review contract and execution guards.
+
 ## [0.3.29] - 2026-12-24
 
 ### Fixed
