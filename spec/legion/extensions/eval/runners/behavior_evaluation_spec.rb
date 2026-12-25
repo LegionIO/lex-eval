@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'behavioral measurement' do
-  let(:client) { Legion::Extensions::Eval::Client.new(trusted_specs: true, spec_evidence: true) }
+  let(:client) { Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: true)) }
   let(:code) { 'module BehaviorFixture; def self.value = 5; end' }
   let(:suite) { "RSpec.describe(BehaviorFixture) { it('has the required value') { expect(described_class.value).to eq(5) } }" }
   let(:validation) { { run_specs: true, llm_review: true, quality_gate: { enabled: true } } }
@@ -35,10 +35,10 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'behavioral measur
   it 'requires constructor trust and never accepts runner arguments as permission' do
     expect(Process).not_to receive(:spawn)
     receivers = [described_class, Legion::Extensions::Eval::Client.new,
-                 Legion::Extensions::Eval::Client.new(trusted_specs: 'true')]
+                 Legion::Extensions::Eval::Client.new(trusted_specs: 'true'), Legion::Extensions::Eval::Client.new(trusted_specs: true)]
     receivers.each do |receiver|
       expect(receiver.evaluate_behavior(code: code, spec_code: suite, trusted_specs: true))
-        .to eq(passed: false, stages: {}, reason: :trusted_specs_required)
+        .to eq(passed: false, stages: {}, reason: :spec_operation_required)
     end
   end
 

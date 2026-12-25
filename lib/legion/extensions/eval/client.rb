@@ -17,13 +17,12 @@ module Legion
         def initialize(db: nil, public_interface: nil, **opts)
           @db = db
           @opts = opts
-          # Only the local constructor can opt in. Job arguments never grant execution.
-          @measured_review_context = opts[:trusted_specs] == true && opts[:measured_review_context] == true
-          if opts[:trusted_specs] == true
-            @local_spec_runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(
-              evidence: opts[:spec_evidence] == true || @measured_review_context, source_snapshot: opts[:source_snapshot]
-            )
-          end
+          # The normal caller supplies a specific execution operation, not a trust flag.
+          runner = opts[:spec_runner]
+          raise ArgumentError, 'spec_runner must be an actual spec operation' unless runner.nil? || runner.is_a?(Legion::Extensions::Eval::Helpers::SpecRunner)
+
+          @local_spec_runner = runner
+          @measured_review_context = !runner.nil? && opts[:measured_review_context] == true
           measured = opts[:comparison] == Legion::Extensions::Eval::Helpers::SourceComparison::MEASURED
           return if public_interface.nil? && !measured
 
@@ -56,10 +55,8 @@ module Legion
           comparison.compare(before: before, candidate: candidate, reference: reference)
         end
 
-        # Only trusted host construction grants project/spec execution capability.
+        # Normal callers retain authorization; these pins bound the operation.
         def review_project(path:, sources:, context: {}, **)
-          return { success: false, verdict: 'reject', reason: :trusted_project_required } unless @opts[:trusted_specs] == true
-
           require 'legion/extensions/eval/helpers/project_review'
 
           Legion::Extensions::Eval::Helpers::ProjectReview.new(roots: @opts[:project_roots]).call(
@@ -71,6 +68,24 @@ module Legion
           Legion::Extensions::Eval::Helpers::SourceComparison.contract(method: method)
         end
 
+        def freeze_check_comparison(plan:, **)
+          with_check_comparison { |comparison| comparison.freeze_plan(plan: plan) }
+        end
+
+        def evaluate_check_vector(plan_id:, arm_id:, case_id:, source:, execution_binding:, **)
+          with_check_comparison do |comparison|
+            comparison.evaluate(plan_id: plan_id, arm_id: arm_id, case_id: case_id, source: source, execution_binding: execution_binding)
+          end
+        end
+
+        def score_check_comparison(plan_id:, **)
+          with_check_comparison { |comparison| comparison.score(plan_id: plan_id) }
+        end
+
+        def decide_check_comparison(plan_id:, reveal:, **)
+          with_check_comparison { |comparison| comparison.decide(plan_id: plan_id, reveal: reveal) }
+        end
+
         # Local only. The operator owns the file and pins its exact bytes before
         # admission. A proposed edit is never an input to this decision.
         def measurement_control(document:, case_id:, sources:, location:, choices:, measurement_id:, **)
@@ -79,6 +94,25 @@ module Legion
           Legion::Extensions::Eval::Helpers::MeasurementControl.resolve(
             document: document, case_id: case_id, sources: sources, location: location, choices: choices, measurement_id: measurement_id
           )
+        end
+
+        private
+
+        def with_check_comparison
+          require 'legion/extensions/eval/helpers/check_comparison'
+
+          return { status: 'unassessed', reason: 'spec_operation_required' } unless @local_spec_runner
+
+          @check_comparison ||= Legion::Extensions::Eval::Helpers::CheckComparison.new(
+            root: @opts[:comparison_root], reader: @opts[:execution_reader], evaluator: self
+          )
+          yield @check_comparison
+        rescue Legion::Extensions::Eval::Helpers::CheckComparisonError => e
+          handle_exception(e, level: :warn, operation: :check_comparison)
+          { status: 'unassessed', reason: e.reason }
+        rescue SystemCallError, IOError => e
+          handle_exception(e, level: :warn, operation: :check_comparison)
+          { status: 'unassessed', reason: 'comparison_storage_unavailable' }
         end
       end
     end

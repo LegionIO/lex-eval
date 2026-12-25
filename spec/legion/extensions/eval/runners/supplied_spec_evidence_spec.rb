@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'digest/sha2'
 
 RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted spec evidence' do
-  let(:client) { Legion::Extensions::Eval::Client.new(trusted_specs: true, spec_evidence: true) }
+  let(:client) { Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: true)) }
   let(:code) { 'module EvidenceFixture; def self.value = 12; end' }
   let(:suite) do
     <<~RUBY
@@ -76,8 +76,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted spec evid
   end
 
   it 'keeps evidence off by default and ignores runner-payload or string opt-ins' do
-    clients = [Legion::Extensions::Eval::Client.new(trusted_specs: true),
-               Legion::Extensions::Eval::Client.new(trusted_specs: true, spec_evidence: 'true')]
+    clients = [Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new),
+               Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new, spec_evidence: 'true')]
     clients.each do |receiver|
       result = receiver.review_generated(code: code, spec_code: suite, spec_evidence: true)
       expect(result.dig(:stages, :specs)).to include(passed: true)

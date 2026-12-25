@@ -26,7 +26,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
       readonly_sources: { context_path => { source: context_source.dup, sha256: Digest::SHA256.hexdigest(context_source) } },
       setup:            { source: setup.dup, sha256: Digest::SHA256.hexdigest(setup) } }
   end
-  let(:client) { Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: snapshot) }
+  let(:client) { Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new(source_snapshot: snapshot)) }
   let(:suite) do
     <<~RUBY
       require 'canonical_fixture/target'
@@ -80,7 +80,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
   end
 
   it 'supports a canonical target without optional context or setup' do
-    receiver = Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: { target_path: 'lib/single_snapshot_fixture.rb' })
+    runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(source_snapshot: { target_path: 'lib/single_snapshot_fixture.rb' })
+    receiver = Legion::Extensions::Eval::Client.new(spec_runner: runner)
     source = 'module SingleSnapshotFixture; def self.value(**) = 11; end'
     spec = "RSpec.describe(SingleSnapshotFixture) { it('uses the target') { expect(described_class.value).to eq(11) } }"
     result = receiver.evaluate_behavior(code: source, spec_code: spec)
@@ -98,7 +99,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
                snapshot.merge(readonly_sources: { context_path => { source: context_source, sha256: '0' * 64 } }),
                snapshot.merge(setup: { source: setup, sha256: '0' * 64 })]
     invalid.each do |data|
-      expect { Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: data) }.to raise_error(ArgumentError)
+      expect do
+        Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new(source_snapshot: data))
+      end.to raise_error(ArgumentError)
     end
   end
 
@@ -106,11 +109,11 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
     expect(Process).not_to receive(:spawn)
     receiver = Legion::Extensions::Eval::Client.new(source_snapshot: snapshot)
     expect(receiver.evaluate_behavior(code: code, spec_code: suite, trusted_specs: true, source_snapshot: snapshot))
-      .to eq(passed: false, stages: {}, reason: :trusted_specs_required)
+      .to eq(passed: false, stages: {}, reason: :spec_operation_required)
   end
 
   it 'preserves flat mode and ignores snapshot options passed only as runner data' do
-    receiver = Legion::Extensions::Eval::Client.new(trusted_specs: true, spec_evidence: true)
+    receiver = Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: true))
     flat_code = 'module FlatSnapshotFixture; def self.value(**) = 7; end'
     flat_suite = "RSpec.describe(FlatSnapshotFixture) { it('keeps flat mode') { expect(described_class.value).to eq(7) } }"
     result = receiver.evaluate_behavior(code: flat_code, spec_code: flat_suite, source_snapshot: snapshot)

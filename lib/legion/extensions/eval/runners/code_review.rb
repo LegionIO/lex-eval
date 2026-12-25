@@ -74,10 +74,10 @@ module Legion
           end
           private :perform_code_review
 
-          # A trusted local measurement is behavioral evidence, never approval.
+          # A local measurement is behavioral evidence, never approval.
           def evaluate_behavior(code:, spec_code:, **)
             stages = {}
-            return { passed: false, stages: stages, reason: :trusted_specs_required } unless @local_spec_runner
+            return { passed: false, stages: stages, reason: :spec_operation_required } unless @local_spec_runner
             unless valid_source?(code: code, spec_code: spec_code) && spec_code.is_a?(String) && !spec_code.strip.empty?
               return { passed: false, stages: stages, reason: :invalid_behavior_input }
             end
@@ -229,7 +229,7 @@ module Legion
           def run_specs(code:, spec_code:, validation:)
             return unless validation && validation[:run_specs] && !spec_code.nil?
             return { passed: false, output: '', errors: 'run_specs must be a boolean', exit_code: -1 } unless validation[:run_specs] == true
-            return { passed: false, output: '', errors: 'spec execution requires a trusted local client', exit_code: -1 } unless @local_spec_runner
+            return { passed: false, output: '', errors: 'spec execution requires an allowed spec operation', exit_code: -1 } unless @local_spec_runner
 
             @local_spec_runner.run(code: code, spec_code: spec_code)
           end

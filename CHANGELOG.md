@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.35] - 2026-12-25
+
+### Added
+- Add native first-attempt check-vector comparison with authenticated baseline and producer evidence, pinned controls, immutable blind scores and committed late origin reveal. Preserve prior positives and strict win/tie/loss/unassessed outcomes without granting approval or adoption.
+
+### Fixed
+- Select inline spec execution through an actual SpecRunner operation rather than a caller trust flag. Preserve operation scope, currentness, review and isolation checks; legacy option names remain data only.
+- Allow enabled local project verification independently of extension-wide remote/MCP availability. Keep existing per-operation dispatch policy and source/project integrity checks.
+
 ## [0.3.34] - 2026-12-25
 
 ### Added

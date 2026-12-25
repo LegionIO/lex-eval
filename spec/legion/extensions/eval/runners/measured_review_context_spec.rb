@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'measured review context' do
   let(:client) do
-    Legion::Extensions::Eval::Client.new(trusted_specs: true, measured_review_context: true)
+    Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: true), measured_review_context: true)
   end
   let(:code) { 'module MeasuredReviewFixture; def self.value = 4; end' }
   let(:suite) { "RSpec.describe(MeasuredReviewFixture) { it('private assertion') { expect(described_class.value).to eq(4) } }" }
@@ -71,8 +71,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'measured review c
   end
 
   it 'leaves defaults and payload or string opt-ins unchanged' do
-    receivers = [Legion::Extensions::Eval::Client.new(trusted_specs: true),
-                 Legion::Extensions::Eval::Client.new(trusted_specs: true, measured_review_context: 'true')]
+    receivers = [Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new),
+                 Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new, measured_review_context: 'true')]
     receivers.each do |receiver|
       receiver.review_generated(code: code, spec_code: suite, context: context, measured_review_context: true)
     end

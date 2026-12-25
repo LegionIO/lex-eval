@@ -42,7 +42,7 @@ RSpec.describe Legion::Extensions::Eval::Client, 'trusted project review' do
   end
 
   def review(sources: { 'lib/a.rb' => 'module A; def self.value = 2; end' }, **)
-    described_class.new(trusted_specs: true, project_roots: [@directory]).review_project(path: @directory, sources: sources)
+    described_class.new(project_roots: [@directory]).review_project(path: @directory, sources: sources)
   end
 
   it 'tests a complete overlay with original spec paths and never writes the approved project' do
@@ -72,6 +72,33 @@ RSpec.describe Legion::Extensions::Eval::Client, 'trusted project review' do
     expect(reviewer).not_to have_received(:review_output)
   end
 
+  [true, false].product([true, false]).each do |remote, mcp|
+    it "permits an authorized local review with remote invocation #{remote} and MCP #{mcp}" do
+      allow(Legion::Extensions::Exec).to receive(:remote_invocable?).and_return(remote)
+      allow(Legion::Extensions::Exec).to receive(:mcp_tools?).and_return(mcp)
+
+      expect(review).to include(success: true, verdict: 'approve')
+      expect(Legion::Extensions::Exec::Runners::Bundler).to have_received(:verify_project).once
+    end
+  end
+
+  it 'retains an operation-specific refusal when fleet exposure is enabled' do
+    allow(Legion::Extensions::Exec).to receive(:remote_invocable?).and_return(true)
+    allow(Legion::Extensions::Exec).to receive(:mcp_tools?).and_return(true)
+    allow(Legion::Extensions::Exec::Runners::Bundler).to receive(:verify_project).and_return(success: false, error: :unauthorized)
+
+    expect(review).to include(success: false, reason: :project_verification_failed)
+    expect(reviewer).not_to have_received(:review_output)
+  end
+
+  it 'requires Exec to be enabled independently of fleet exposure' do
+    allow(Legion::Extensions::Exec).to receive(:settings).and_return(enabled: false)
+
+    expect(review).to include(success: false, reason: :local_exec_unavailable)
+    expect(Legion::Extensions::Exec::Runners::Bundler).not_to have_received(:verify_project)
+    expect(reviewer).not_to have_received(:review_output)
+  end
+
   it 'keeps failed native project checks and makes no reviewer call' do
     report[:success] = false
     report[:rspec][:success] = false
@@ -91,13 +118,23 @@ RSpec.describe Legion::Extensions::Eval::Client, 'trusted project review' do
     expect(review).to include(success: false, verdict: 'reject', reason: :review_not_approved)
   end
 
-  it 'requires host constructor capabilities and ignores runner-payload grants' do
+  it 'requires operation scope and ignores caller trust flags' do
     client = described_class.new
     expect(client.review_project(path: @directory, sources: {}, trusted_specs: true,
-                                 project_roots: [@directory])).to include(success: false, reason: :trusted_project_required)
+                                 project_roots: [@directory])).to include(success: false, reason: :invalid_project)
     client = described_class.new(trusted_specs: true)
     expect(client.review_project(path: @directory, sources: { 'lib/a.rb' => 'module A; end' })).to include(success: false, reason: :invalid_project)
     expect(Legion::Extensions::Exec::Runners::Bundler).not_to have_received(:verify_project)
+  end
+
+  it 'refuses unscoped and nonlocal project paths with both exposure surfaces enabled' do
+    allow(Legion::Extensions::Exec).to receive(:remote_invocable?).and_return(true)
+    allow(Legion::Extensions::Exec).to receive(:mcp_tools?).and_return(true)
+    client = described_class.new(project_roots: [@directory], trusted_specs: true)
+    expect(client.review_project(path: 'https://example.invalid/project', sources: {})).to include(success: false, reason: :invalid_project)
+    expect(client.review_project(path: File.dirname(@directory), sources: {})).to include(success: false, reason: :invalid_project)
+    expect(Legion::Extensions::Exec::Runners::Bundler).not_to have_received(:verify_project)
+    expect(reviewer).not_to have_received(:review_output)
   end
 
   it 'rejects a changed input project before publishing approval' do

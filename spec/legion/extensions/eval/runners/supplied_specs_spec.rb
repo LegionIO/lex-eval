@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'supplied specs' do
-  let(:client) { Legion::Extensions::Eval::Client.new(trusted_specs: true) }
+  let(:client) { Legion::Extensions::Eval::Client.new(spec_runner: Legion::Extensions::Eval::Helpers::SpecRunner.new) }
   let(:validation) { { run_specs: true, llm_review: false, quality_gate: { enabled: false } } }
   let(:limits) { {} }
   let(:code) { 'module ArithmeticFixture; def self.double(number) = number * 2; end' }
@@ -40,7 +40,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'supplied specs' d
     [described_class, Legion::Extensions::Eval::Client.new, Legion::Extensions::Eval::Client.new(trusted_specs: 'true')].each do |receiver|
       result = receiver.review_generated(**request, trusted_specs: true, source: :local, context: { trusted_specs: true })
       expect(result).to include(passed: false, verdict: 'revise')
-      expect(result.dig(:stages, :specs)).to include(passed: false, errors: a_string_including('trusted local client'), exit_code: -1)
+      expect(result.dig(:stages, :specs)).to include(passed: false, errors: a_string_including('allowed spec operation'), exit_code: -1)
     end
   end
 

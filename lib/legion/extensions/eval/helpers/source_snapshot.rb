@@ -8,7 +8,7 @@ module Legion
   module Extensions
     module Eval
       module Helpers
-        # Only a trusted local constructor supplies these approved source bytes.
+        # The calling operation supplies these checksum-approved source bytes.
         # No source is loaded or added to the controller's load path.
         class SourceSnapshot
           include Legion::Logging::Helper

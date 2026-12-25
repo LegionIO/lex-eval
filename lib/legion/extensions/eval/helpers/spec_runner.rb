@@ -12,7 +12,7 @@ module Legion
   module Extensions
     module Eval
       module Helpers
-        # The local client supplies trusted fixtures. A temporary directory
+        # The calling operation supplies approved fixtures. A temporary directory
         # isolates each suite's files but cannot sandbox arbitrary Ruby.
         class SpecRunner
           EXAMPLE_STATUSES = %w[passed failed pending].freeze

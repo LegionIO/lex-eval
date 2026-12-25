@@ -25,7 +25,7 @@ module Legion
 
             @path = File.realpath(path).freeze
             approved = Array(roots).any? { |root| root.is_a?(String) && File.directory?(root) && File.realpath(root) == @path }
-            raise ArgumentError, 'project is outside host-approved verification roots' unless approved
+            raise ArgumentError, 'project is outside the declared operation scope' unless approved
 
             @limits = limits
             @original = capture(directory: @path)

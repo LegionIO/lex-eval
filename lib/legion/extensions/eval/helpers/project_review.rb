@@ -10,7 +10,7 @@ module Legion
   module Extensions
     module Eval
       module Helpers
-        # Host-approved, first-party projects only. This is not a code sandbox.
+        # Operation-approved, first-party projects only. This is not a code sandbox.
         class ProjectReview
           include Legion::Logging::Helper
           include Legion::Settings::Helper
@@ -50,11 +50,10 @@ module Legion
           private
 
           def local_exec?
-            # Exec is an optional local host service, never a new gem dependency.
+            # Exposure settings do not authorize or prohibit this local operation.
             defined?(Legion::Extensions::Exec::Runners::Bundler) &&
               Legion::Extensions::Exec::Runners::Bundler.respond_to?(:verify_project) &&
-              Legion::Extensions::Exec.settings[:enabled] == true &&
-              !Legion::Extensions::Exec.remote_invocable? && !Legion::Extensions::Exec.mcp_tools?
+              Legion::Extensions::Exec.settings[:enabled] == true
           end
 
           def preflight?

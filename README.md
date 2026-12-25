@@ -1,14 +1,14 @@
 # lex-eval
 
-## Trusted local project review
+## Scoped local project review
 
-An operator-owned build host can review a complete first-party project before
-publishing candidate files. This is a host constructor capability, not a runner
-argument or an approval grant:
+An authorized build operation can review a complete first-party project before
+publishing candidate files. The caller retains operation-specific authorization,
+current approval and workload checks; source pins do not grant permission:
 
 ```ruby
 client = Legion::Extensions::Eval::Client.new(
-  trusted_specs: true, project_roots: [approved_project_path]
+  project_roots: [approved_project_path]
 )
 result = client.review_project(
   path: approved_project_path,
@@ -18,7 +18,7 @@ result = client.review_project(
 ```
 
 Every supplied change receives syntax and security checks before execution.
-The host stages one complete candidate overlay in a private copy, preserving
+Eval stages one complete candidate overlay in a private copy, preserving
 the project's spec helpers, relative paths, configuration, Gemfile and lockfile.
 Existing local-only Exec `verify_project` runs its full RSpec and RuboCop checks.
 Each file then receives the ordinary configured independent review and quality
@@ -35,10 +35,52 @@ files fail closed. `review.project_file_limit` and `review.project_input_bytes`
 bound the snapshot.
 
 The approved root must match an explicit `project_roots` entry. Exec must be
-installed, enabled and local-only. Specs and configuration must be trusted;
+installed and enabled with the local verification operation available. Extension-wide
+MCP/remote availability does not grant or deny this operation. Specs and configuration
+must be approved for the operation;
 temporary files and a private HOME are not an OS sandbox for arbitrary code.
 This API does not change `review_generated`, create owner approval, publish a
 product, or establish the separate authenticated blind-comparison contract.
+
+
+## Native blind check comparisons
+
+A local client with an explicit evidence-enabled `SpecRunner`, private
+`comparison_root`, and an authenticated native `execution_reader` service exposes:
+
+- `freeze_check_comparison(plan:)`
+- `evaluate_check_vector(plan_id:, arm_id:, case_id:, source:, execution_binding:)`
+- `score_check_comparison(plan_id:)`
+- `decide_check_comparison(plan_id:, reveal:)`
+
+The version-1 plan pins opaque arms, cases, a complete matched execution order,
+common settings/control identities and a salted origin commitment. Each case pins
+spec, prelude, check mapping and control files by absolute path and SHA256, plus
+original raw source, one shared authenticated baseline and reset identity. Mapping
+rows bind `check_id`, `native_rspec_id`, and `opaque_example_id`. The baseline's
+actual native execution establishes every prior positive; supplied grades do not.
+The reader authenticates opaque execution references against current native
+producer records. Child records bind arm/case, raw source, shared parent, reset,
+implementation identity, request, job/PID and observation time. Eval does not
+import a producer extension or infer authorization from these records.
+
+Each reserved first answer receives one actual native evaluation with the pinned
+suite. Exact delivery replay returns its sealed vector; replacements and retries
+cannot overwrite a failed or unknown first answer. Scoring waits for all immutable
+vectors and counts fully passing cases. Pending, missing or inconsistent native
+evidence remains unassessed. Public scores omit source and origin identities.
+Only after score persistence can the reveal be checked against its original
+commitment and private execution records. A win requires strict superiority over
+every comparator and no lost prior positive. Equal totals or equivalent
+implementations tie; regression loses. Early disclosure invalidates blinding.
+Comparison outcomes never approve, publish or adopt code.
+
+Private authenticated controller records require a separate execution boundary
+that denies candidate access to controller records and sealed oracles. A temporary
+directory, private HOME and Open3 alone do not provide that boundary. The API does
+not certify an untrusted experiment's admission, isolation, serving revision or
+budget. Separate `extensions.eval.comparison` bounds limit arms, cases, input and
+record bytes without changing ordinary review policy.
 
 LLM output evaluation framework for LegionIO. Provides LLM-as-judge and code-based evaluators for scoring LLM outputs against expected results, with per-row results and summary statistics.
 
@@ -171,14 +213,15 @@ revision. This preflight does not establish that the project tests passed.
 Evaluation returns a decision to its caller. It does not enable code generation
 or deploy a proposal.
 
-### Trusted local spec checks
+### Explicit local spec execution
 
-For code and tests you have reviewed and trust, opt in when constructing
-a dedicated local client. The host must also set
+For code and tests approved for the calling operation, supply the actual native
+spec execution service to a local client. The operation must also set
 `codegen.self_generate.validation.run_specs` to `true`.
 
 ```ruby
-local = Legion::Extensions::Eval::Client.new(trusted_specs: true)
+runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: true)
+local = Legion::Extensions::Eval::Client.new(spec_runner: runner)
 result = local.review_generated(
   code: 'module ArithmeticFixture; def self.double(value) = value * 2; end',
   spec_code: "RSpec.describe(ArithmeticFixture) { it('doubles') { expect(described_class.double(4)).to eq(8) } }"
@@ -186,7 +229,7 @@ result = local.review_generated(
 result.dig(:stages, :specs)
 ```
 
-Construct the trusted client with `spec_evidence: true` to also receive
+Configure the actual spec runner with `evidence: true` to also receive
 `stages[:specs][:evidence]`. It contains opaque example IDs and statuses,
 reconciled counts (`examples`, `passed`, `failures`, `pending`, and suite
 `errors`), the actual child PID and exit code, and SHA256 digests of the code,
@@ -196,14 +239,16 @@ values, file paths, and source text are omitted. Runner arguments cannot enable
 this option. Evidence does not change the existing pass rule or authorize execution.
 
 For a deterministic measurement without model review or an approval verdict,
-call `local.evaluate_behavior(code: code, spec_code: specs)` on the same trusted
+call `local.evaluate_behavior(code: code, spec_code: specs)` on the same configured
 client. It returns only `passed` and actual `stages` (plus a refusal `reason`
-when admission fails). It requires the host's `run_specs: true` switch and
+when admission fails). It requires the operation's `run_specs: true` switch and
 always runs the existing syntax and security checks before the spec runner.
+Legacy `trusted_specs`, `spec_evidence` and `source_snapshot` client options remain
+accepted as data but do not create a spec operation or grant execution.
 A behavioral pass grants no approval; `review_generated` retains its existing policy.
 
-For an evidence-aware model review, construct the trusted client with
-`measured_review_context: true`. This also collects native spec evidence and adds
+For an evidence-aware model review, construct the client with
+`measured_review_context: true`. Use an evidence-enabled spec runner; this adds
 `native_measured_stages` to the existing `context` immediately before model review.
 Only actual stage pass flags, exit code, and sanitized execution evidence enter
 that field. Test bodies, expected values, descriptions, and error details are omitted.
@@ -212,9 +257,9 @@ Other supplied context remains caller data; the host must bind source changes,
 assembly boundaries, and dependency versions to authentic artifacts. Runner arguments
 and truthy strings cannot enable this option.
 
-### Trusted canonical source snapshots
+### Canonical source snapshots
 
-An explicitly trusted local client can test a raw production file at its canonical
+An authorized local spec operation can test a raw production file at its canonical
 `lib/...rb` path instead of mixing it with a test bootstrap in `generated.rb`:
 
 ```ruby
@@ -225,8 +270,9 @@ snapshot = {
   },
   setup: { source: approved_dependency_setup, sha256: approved_setup_sha256 }
 }
-local = Legion::Extensions::Eval::Client.new(trusted_specs: true, source_snapshot: snapshot)
-result = local.evaluate_behavior(code: raw_target_code, spec_code: trusted_specs)
+runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(evidence: true, source_snapshot: snapshot)
+local = Legion::Extensions::Eval::Client.new(spec_runner: runner)
+result = local.evaluate_behavior(code: raw_target_code, spec_code: approved_specs)
 ```
 
 Context and setup are optional. Snapshot blobs are copied and checksum-checked at
@@ -243,7 +289,7 @@ copies are readonly, and their bytes, setup, loader, and spec are checked before
 after execution. Native evidence adds `source_snapshot` with the canonical target,
 per-path source digests, and separate setup/loader digests. `code_sha256` continues
 to identify the actual submitted target. Complete raw code remains the review input.
-The existing flat mode, required checks, approval policy, and trusted-fixture-only
+The existing flat mode, required checks, approval policy, and first-party-fixture-only
 execution boundary remain unchanged.
 
 The client runs the complete fixture suite in a private temporary directory
