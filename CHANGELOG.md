@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.40] - 2026-12-25
+
+### Fixed
+- Preserve parent Ruby and Bundler runtime paths in isolated spec workers without changing inert BatchVerifier delivery.
+
 ## [0.3.39] - 2026-12-25
 
 ### Added

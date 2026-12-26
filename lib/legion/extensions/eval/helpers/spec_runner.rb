@@ -95,13 +95,17 @@ module Legion
           end
 
           def environment(dir:)
-            {
+            environment = {
               'HOME' => dir, 'TMPDIR' => File.join(dir, 'tmp'), 'PATH' => "#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin",
               'GEM_HOME' => Gem.dir, 'GEM_PATH' => Gem.path.join(File::PATH_SEPARATOR),
               'BUNDLE_GEMFILE' => ENV.fetch('BUNDLE_GEMFILE'), 'BUNDLE_LOCKFILE' => ENV.fetch('BUNDLE_LOCKFILE', nil),
               'BUNDLE_FROZEN' => 'true', 'BUNDLE_AUTO_INSTALL' => 'false', 'BUNDLE_IGNORE_CONFIG' => 'true',
-              'BUNDLE_DISABLE_VERSION_CHECK' => 'true', 'LEGION_DNS_BOOTSTRAP' => 'false'
+              'LEGION_DNS_BOOTSTRAP' => 'false'
             }
+            %w[RUBYLIB LANG LC_ALL BUNDLE_PATH BUNDLE_WITHOUT].each do |key|
+              environment[key] = ENV[key] if ENV.key?(key)
+            end
+            environment
           end
 
           def report(dir:, status:, size:, digests:)

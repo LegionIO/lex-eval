@@ -96,6 +96,19 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
     expect(other.except(:loader_sha256)).to eq(identity.except(:loader_sha256))
     expect(other[:loader_sha256]).not_to eq(identity[:loader_sha256])
   end
+  it 'propagates parent child-runtime paths into the isolated process environment' do
+    original = ENV.to_h
+    %w[RUBYLIB LANG LC_ALL BUNDLE_PATH BUNDLE_WITHOUT].each { |key| ENV[key] = "parent-#{key.downcase}" }
+    runner = Legion::Extensions::Eval::Helpers::SpecRunner.new
+    environment = runner.send(:environment, dir: '/tmp/eval-child')
+
+    expect(environment).to include(
+      'RUBYLIB' => 'parent-rubylib', 'LANG' => 'parent-lang', 'LC_ALL' => 'parent-lc_all',
+      'BUNDLE_PATH' => 'parent-bundle_path', 'BUNDLE_WITHOUT' => 'parent-bundle_without'
+    )
+  ensure
+    ENV.replace(original) if original
+  end
 
   it 'keeps approved context immutable when caller objects change after construction' do
     receiver = client
