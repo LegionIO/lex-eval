@@ -390,6 +390,24 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           expect(result.dig(:stages, :llm_review, :error)).to include('provider')
           expect(Legion::LLM).not_to have_received(:structured)
         end
+        it 'rejects a pinned route instead of shrinking a requested panel' do
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {},
+                                                    review_k: 3, review_models: [pinned_route])
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(result.dig(:stages, :llm_review, :error)).to include('multi-review panel')
+          expect(Legion::LLM).not_to have_received(:structured)
+        end
+
+        it 'rejects automatic model aliases as exact pins' do
+          alias_route = pinned_route.merge(model: :auto)
+
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [alias_route])
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(result.dig(:stages, :llm_review, :error)).to include('routing alias')
+          expect(Legion::LLM).not_to have_received(:structured)
+        end
       end
     end
 

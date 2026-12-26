@@ -287,6 +287,12 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
       expect(read(independent_only: true)[:findings].size).to eq(1)
     end
   end
+  it 'reports unavailable task persistence instead of an empty successful read' do
+    columns = Legion::Data::Model::Task.columns
+    allow(Legion::Data::Model::Task).to receive(:columns).and_return(columns - [:results])
+
+    expect(read).to include(success: false, status: 'unavailable', reason: :task_results_unavailable, findings: [])
+  end
 
   it 'respects bounded limits' do
     expect(read(limit: -1)).to include(success: false, findings: [])

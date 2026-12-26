@@ -44,6 +44,7 @@ module Legion
             def read(tenant_id:, since:, limit:, independent_only: false, **)
               return { success: false, findings: [], reason: :disabled } unless @policy && Legion::Extensions::Eval::Canary.data_required?
               return { success: false, findings: [], reason: :data_unavailable } unless Legion::Data.connected?
+              return unavailable_task_persistence unless task_results_supported?
               unless [true, false].include?(independent_only) && valid_scope?(tenant_id: tenant_id, since: since, limit: limit)
                 return { success: false, findings: [], reason: :invalid_scope }
               end
@@ -64,6 +65,18 @@ module Legion
             end
 
             private
+
+            def task_results_supported?
+              Legion::Data::Model::Task.columns.include?(:results)
+            rescue StandardError => e
+              log.warn "operation=technical_findings status=unavailable reason=task_persistence_probe_failed error=#{e.class}:#{e.message}"
+              false
+            end
+
+            def unavailable_task_persistence
+              log.warn 'operation=technical_findings status=unavailable reason=task_results_unavailable requirement=lex-tasker:fix/tasker-runtime-compatibility'
+              { success: false, status: 'unavailable', findings: [], reason: :task_results_unavailable }
+            end
 
             def ordered_findings(tenant_id:, relation:, since:)
               rows = recent_tasks(tenant_id: tenant_id, relation: relation, since: since).filter_map do |task|
@@ -96,6 +109,8 @@ module Legion
                 event: event, tenant_id: tenant_id, parent_id: grade[:parent_id]
               )
               result.is_a?(Hash) && result[:origin_status] == 'screened' ? 'screened' : 'unverified'
+            rescue NameError, TypeError, ArgumentError, FrozenError => e
+              raise e
             rescue StandardError => e
               handle_exception(e, level: :warn, operation: :read_technical_origin)
               'unverified'

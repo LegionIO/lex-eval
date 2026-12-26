@@ -42,23 +42,15 @@ module Legion
 
             prompt = build_review_message(review_prompt || default_review_prompt, input, output)
             log.unknown "action=gaia_llm_call source=lex-eval operation=agentic_review api=structured input_bytes=#{prompt.bytesize}"
-            result = llm_structured(
+            request = {
               messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
               intent: { capability: :reasoning }, model: model, provider: provider, instance: instance,
               max_tokens: max_tokens, maximum_attempts: maximum_attempts, include_metadata: include_metadata,
               tools: [], tool_choice: { mode: :none }, debate: false,
               caller: { extension: 'lex-eval', operation: 'agentic_review',
                         requested_by: { type: :service, identity: 'eval', credential: :internal } }
-            )
-            return failed_review(reason: 'missing structured response') unless result.is_a?(Hash)
-            return failed_review(reason: "structured output invalid: #{result[:error]}") unless result[:valid] == true && result[:data].is_a?(Hash)
-            return failed_review(reason: 'invalid review keys') unless result[:data].keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
-
-            review = result[:data].transform_keys(&:to_sym)
-            review[:metadata] = result[:metadata] if result[:metadata].is_a?(Hash)
-            return failed_review(reason: 'invalid review fields') unless valid_review?(review: review)
-
-            review
+            }
+            parse_review_result(result: dispatch_review(request: request, maximum_attempts: maximum_attempts))
           rescue NameError, TypeError, ArgumentError, FrozenError => e
             raise e
           rescue StandardError => e
@@ -104,6 +96,31 @@ module Legion
 
           private
 
+          def dispatch_review(request:, maximum_attempts:)
+            return llm_structured(**request) unless maximum_attempts == 1
+
+            Legion::Settings.with_overlay(llm: { structured_output: { retry_on_parse_failure: false, max_retries: 0 } }) do
+              llm_structured(**request)
+            end
+          end
+
+          def parse_review_result(result:)
+            metadata = result.is_a?(Hash) && result[:metadata].is_a?(Hash) ? result[:metadata] : nil
+            return failed_review(reason: 'missing structured response', metadata: metadata) unless result.is_a?(Hash)
+            unless result[:valid] == true && result[:data].is_a?(Hash)
+              return failed_review(reason: "structured output invalid: #{result[:error]}", metadata: metadata)
+            end
+            unless result[:data].keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
+              return failed_review(reason: 'invalid review keys', metadata: metadata)
+            end
+
+            review = result[:data].transform_keys(&:to_sym).except(:metadata)
+            review[:metadata] = metadata if metadata
+            return failed_review(reason: 'invalid review fields', metadata: metadata) unless valid_review?(review: review)
+
+            review
+          end
+
           # A confident rejection is still a rejection. Preserve the signed
           # confidence delta for callers comparing the original reviews.
           def experiment_winner(left:, right:, delta:)
@@ -127,9 +144,11 @@ module Legion
             !review.key?(:issues) || review[:issues].is_a?(Array)
           end
 
-          def failed_review(reason:)
+          def failed_review(reason:, metadata: nil)
             log.warn "operation=review_output status=unavailable reason=#{reason}"
-            { confidence: 0.0, recommendation: 'reject', issues: [], explanation: "review error: #{reason}", error: reason }
+            result = { confidence: 0.0, recommendation: 'reject', issues: [], explanation: "review error: #{reason}", error: reason }
+            result[:metadata] = metadata if metadata
+            result
           end
 
           def determine_escalation(review:)

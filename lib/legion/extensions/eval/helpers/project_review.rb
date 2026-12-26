@@ -22,13 +22,22 @@ module Legion
 
           def call(path:, sources:, context: {}, **)
             @verification = @directory = nil
-            raise ArgumentError, 'review context must be a hash' unless context.is_a?(Hash)
+            unless context.is_a?(Hash)
+              error = ArgumentError.new('review context must be a hash')
+              handle_exception(error, level: :warn, operation: :review_project_validation)
+              return rejected(reason: :invalid_project, error: error.message)
+            end
             return rejected(reason: :local_exec_unavailable) unless local_exec?
             return rejected(reason: :project_specs_required) unless Legion::Settings.dig(:codegen, :self_generate, :validation, :run_specs) == true
 
-            @snapshot = Legion::Extensions::Eval::Helpers::ProjectSnapshot.new(
-              path: path, sources: sources, roots: @roots, limits: settings[:review]
-            )
+            begin
+              @snapshot = Legion::Extensions::Eval::Helpers::ProjectSnapshot.new(
+                path: path, sources: sources, roots: @roots, limits: settings[:review]
+              )
+            rescue ArgumentError => e
+              handle_exception(e, level: :warn, operation: :review_project_validation)
+              return rejected(reason: :invalid_project, error: e.message)
+            end
             @reviews = {}
             return result(success: false, verdict: 'reject', reason: :source_preflight_failed) unless preflight?
 
@@ -42,7 +51,7 @@ module Legion
 
               review_sources(context: context)
             end
-          rescue ArgumentError, IOError, SystemCallError => e
+          rescue IOError, SystemCallError => e
             handle_exception(e, level: :warn, operation: :review_project)
             rejected(reason: :invalid_project, error: e.message)
           end

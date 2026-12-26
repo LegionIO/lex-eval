@@ -32,8 +32,7 @@ module Legion
             validate_execution(execution: execution, mapping: mapping, spec_sha256: spec_sha256,
                                code_sha256: inputs[:assembly_sha256]).merge(inputs.except(:code))
           rescue NameError, TypeError, ArgumentError, FrozenError => e
-            handle_exception(e, level: :warn, operation: :evaluate_check_vector)
-            raise
+            raise e
           rescue StandardError => e
             handle_exception(e, level: :warn, operation: :evaluate_check_vector)
             unassessed(reason: 'native_evaluation_error', spec_sha256: spec_sha256)
@@ -59,8 +58,7 @@ module Legion
             { assessment_status: 'assessed', checks: mapping.map { |row| { id: row[:check_id], status: statuses.fetch(row[:opaque_example_id]) } },
               spec_sha256: spec_sha256, native_evaluation_json: native_json }
           rescue NameError, TypeError, ArgumentError, FrozenError => e
-            handle_exception(e, level: :warn, operation: :validate_check_vector)
-            raise
+            raise e
           rescue StandardError => e
             handle_exception(e, level: :warn, operation: :validate_check_vector)
             unassessed(reason: 'invalid_native_execution', spec_sha256: spec_sha256)

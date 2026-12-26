@@ -16,8 +16,9 @@ module Legion
           include Legion::JSON::Helper
           include Legion::Logging::Helper
 
-          def self.read_only(root:, bytes: 4_194_304, **)
-            ReadOnly.new(root: root, bytes: bytes)
+          def self.read_only(root:, bytes: nil, **)
+            bytes ||= Legion::Extensions::Eval.settings[:comparison][:record_bytes]
+            Legion::Extensions::Eval::Helpers::ComparisonStore::ReadOnly.new(root: root, bytes: bytes)
           end
 
           class ReadOnly
@@ -169,10 +170,18 @@ module Legion
             read(name: name)
           end
 
-          def synchronize(**)
+          def synchronize(timeout: 30, **)
             File.open(File.join(@root, '.lock'), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |file|
               validate_file!(stat: file.stat)
-              @codec.reject!(reason: :comparison_busy) unless file.flock(File::LOCK_EX | File::LOCK_NB)
+              deadline = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) + timeout
+              locked = false
+              until locked
+                locked = file.flock(File::LOCK_EX | File::LOCK_NB)
+                break if locked
+
+                @codec.reject!(reason: :comparison_busy) if ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) >= deadline
+                sleep 0.01
+              end
               yield
             end
           end

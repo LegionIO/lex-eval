@@ -144,31 +144,35 @@ module Legion
           end
 
           def evaluate_first(slot:, key:, source:, reference:, input_digest:)
-            row = case_definition(case_id: slot[:case_id])
-            controls = %i[spec_file prelude_file mapping_file control_file].to_h do |name|
-              [name, @plan_helper.file_bytes(reference: row[name])]
+            execution_payload = nil
+            result = begin
+              row = case_definition(case_id: slot[:case_id])
+              controls = %i[spec_file prelude_file mapping_file control_file].to_h do |name|
+                [name, @plan_helper.file_bytes(reference: row[name])]
+              end
+              @codec.reject!(reason: :invalid_source) unless source.is_a?(String)
+              expectation = slot.merge(raw_source_sha256: Digest::SHA256.hexdigest(source), parent: row[:shared_parent],
+                                       reset_sha256: row[:reset_sha256], common_pins: @definition[:common_pins])
+              proof = @plan_helper.authenticate(reference: reference, expectation: expectation)
+              validate_observation!(proof: proof)
+              proof = @codec.canonical(value: proof).then { |value| json_load(json_dump(value)) }
+              prepared = @plan[:payload][:prepared_cases].find { |item| item[:case_id] == slot[:case_id] }
+              result = @evidence.evaluate(source: source, prelude: controls[:prelude_file], spec_code: controls[:spec_file],
+                                          mapping: prepared[:mapping], spec_sha256: row[:spec_file][:sha256], input_bytes: @limits[:input_bytes])
+              execution_payload = slot.merge(plan_id: @plan[:id], input_digest: input_digest, proof: proof, result: result)
+              result
+            rescue Legion::Extensions::Eval::Helpers::CheckComparisonError => e
+              handle_exception(e, level: :warn, operation: :evaluate_check_vector)
+              { assessment_status: 'unassessed', checks: [], reason: e.reason }
+            rescue SystemCallError, IOError => e
+              handle_exception(e, level: :warn, operation: :evaluate_check_vector)
+              { assessment_status: 'unassessed', checks: [], reason: 'execution_unavailable' }
             end
-            @codec.reject!(reason: :invalid_source) unless source.is_a?(String)
-            expectation = slot.merge(raw_source_sha256: Digest::SHA256.hexdigest(source), parent: row[:shared_parent],
-                                     reset_sha256: row[:reset_sha256], common_pins: @definition[:common_pins])
-            proof = @plan_helper.authenticate(reference: reference, expectation: expectation)
-            validate_observation!(proof: proof)
-            proof = @codec.canonical(value: proof).then { |value| json_load(json_dump(value)) }
-            prepared = @plan[:payload][:prepared_cases].find { |item| item[:case_id] == slot[:case_id] }
-            result = @evidence.evaluate(source: source, prelude: controls[:prelude_file], spec_code: controls[:spec_file],
-                                        mapping: prepared[:mapping], spec_sha256: row[:spec_file][:sha256], input_bytes: @limits[:input_bytes])
+
             @store.synchronize do
-              execution = @store.write(name: "execution-#{key}.json", payload: slot.merge(
-                plan_id: @plan[:id], input_digest: input_digest, proof: proof, result: result
-              ))
-              seal_vector(slot: slot, key: key, result: result, execution_id: execution[:id])
+              execution = @store.write(name: "execution-#{key}.json", payload: execution_payload) if execution_payload
+              seal_vector(slot: slot, key: key, result: result, execution_id: execution && execution[:id])
             end
-          rescue Legion::Extensions::Eval::Helpers::CheckComparisonError => e
-            handle_exception(e, level: :warn, operation: :evaluate_check_vector)
-            seal_vector(slot: slot, key: key, result: { assessment_status: 'unassessed', checks: [], reason: e.reason })
-          rescue SystemCallError, IOError => e
-            handle_exception(e, level: :warn, operation: :evaluate_check_vector)
-            seal_vector(slot: slot, key: key, result: { assessment_status: 'unassessed', checks: [], reason: 'execution_unavailable' })
           end
 
           def validate_observation!(proof:)

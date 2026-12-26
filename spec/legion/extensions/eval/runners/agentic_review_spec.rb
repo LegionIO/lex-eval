@@ -83,6 +83,16 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
                        max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
       )
     end
+    it 'preserves native terminal metadata on invalid structured output' do
+      metadata = { request_id: 'req-failed', routing: { provider: :vllm, model: 'reviewer' } }
+      allow(Legion::LLM).to receive(:structured).and_return(
+        { data: { metadata: { request_id: 'forged' } }, valid: false, error: 'JSON parse failed', metadata: metadata }
+      )
+
+      result = host.review_output(input: 'question', output: 'answer')
+
+      expect(result).to include(recommendation: 'reject', error: a_string_including('JSON parse failed'), metadata: metadata)
+    end
   end
 
   describe '#review_with_escalation' do

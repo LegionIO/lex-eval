@@ -60,7 +60,7 @@ module Legion
 
           # A broad default may precede the scoped read. Do not guess which
           # binding wins when a later stub replaces or wraps that read.
-          def ambiguous?
+          def ambiguous?(**)
             @settings_reads.any? do |group, reads|
               bindings.none? { |scope, _| scope.take(group.size) == group } ||
                 reads.drop_while { |read| read == :fallback }.size > 1

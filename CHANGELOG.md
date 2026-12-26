@@ -1,4 +1,11 @@
 # Changelog
+## [0.3.41] - 2026-12-26
+
+### Fixed
+- Fail closed for undersized pinned review panels, automatic model aliases, malformed native review metadata, and advisory quality-gate scoring.
+- Preserve measured comparison vectors across lock contention and use the configured read-only record limit.
+- Raise the Legion Data compatibility floor and report unavailable canary task persistence explicitly.
+
 
 ## [0.3.40] - 2026-12-25
 
@@ -167,7 +174,7 @@
 
 ### Fixed
 
-- Make `AgenticReview.review_output` callable by the CodeReview runner and the client. Use the host's native `llm_structured` helper and record each model attempt.
+- Make `Legion::Extensions::Eval::Runners::AgenticReview.review_output` callable by the CodeReview runner and the client. Use the host's native `llm_structured` helper and record each model attempt.
 - Align `passed` with the approval verdict. A confident rejection, revision request, malformed response or unavailable required reviewer cannot produce an approval.
 - Count actual votes in a complete review panel. Reject unavailable required quality checks and keep optional scores advisory. Preserve disabled stages and return the original task fields.
 - Run trusted local specs in a separate process group with a deadline and bounded report files. Require a completed, passing example before crediting a suite. A timeout terminates the group and reaps its leader.
@@ -208,7 +215,7 @@
 - Multi-provider model diversity for adversarial K-factor LLM review (`review_models:` kwarg)
 - `build_model_assignments` cycles available providers, skips unavailable; falls back to default only when review_models is nil/empty or all providers unavailable
 - `provider_available?` checks `Settings[:llm][:providers][sym][:enabled]`
-- `llm_review` accepts `model_spec:` and forwards `model:`/`provider:` to `AgenticReview.review_output`
+- `llm_review` accepts `model_spec:` and forwards `model:`/`provider:` to `Legion::Extensions::Eval::Runners::AgenticReview.review_output`
 - Settings fallback: `codegen.self_generate.validation.review_models` (default `[]`)
 
 ## [0.3.10] - 2026-03-28
@@ -217,7 +224,7 @@
 - K-factor adversarial LLM review (`review_k:` kwarg, default 1)
 
 ### Fixed
-- `CodeReview#llm_review`: pass `input: context` and `review_prompt:` to `AgenticReview.review_output` instead of the unknown `criteria:` and `context:` kwargs which were silently absorbed by `**`
+- `Legion::Extensions::Eval::Runners::CodeReview#llm_review`: pass `input: context` and `review_prompt:` to `Legion::Extensions::Eval::Runners::AgenticReview.review_output` instead of the unknown `criteria:` and `context:` kwargs which were silently absorbed by `**`
 
 ## [0.3.9] - 2026-03-28
 

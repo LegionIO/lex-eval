@@ -77,7 +77,7 @@ Comparison outcomes never approve, publish or adopt code.
 
 When the admitted batch verifier reads candidate source as data and owns its
 public-interface invocation, select the actual operation with
-`SpecRunner.for_batch_verifier`. It preserves exact `generated.rb` bytes but
+`Legion::Extensions::Eval::Helpers::SpecRunner.for_batch_verifier`. It preserves exact `generated.rb` bytes but
 does not auto-require that file in the RSpec grading process. Native evidence
 adds `candidate_delivery: 'inert_file'`; default SpecRunner loading is unchanged.
 Constructor or job payload delivery flags do not select this operation. The
@@ -196,7 +196,7 @@ winner. A comparison never authorizes execution or deployment.
 
 ## Generated code review
 
-Mind Growth and the Codegen subscriber call `Runners::CodeReview.review_generated`.
+Mind Growth and the Codegen subscriber call `Legion::Extensions::Eval::Runners::CodeReview.review_generated`.
 Only an `approve` verdict returns `passed: true`. A reviewer can be highly
 confident that a proposed change needs revision or rejection.
 
@@ -325,12 +325,22 @@ without starting a child.
 
 ## GitHub technical evaluation
 
-The optional `Eval::Canary` component handles one registered operation,
+The optional `Legion::Extensions::Eval::Canary` component handles one registered operation,
 `Legion::Extensions::Eval::Canary::Runners::Technical.evaluate_change`.
-Set `extensions.eval.canary.enabled` to `true` before host discovery and
-configure the host's `github.technical.eval` relationship. It requires the
-shared Data service and has no MCP tool. The other Eval runners retain their
-existing local policy. The component defaults to disabled.
+Enable `extensions.eval.canary.enabled` and create the `github.technical.eval`
+relationship, including active Data rows for extension `eval_canary`, runner
+namespace `Legion::Extensions::Eval::Canary::Runners::Technical`, and function
+`evaluate_change`, before delivering technical events. The reference Legion
+host does not LexRegister in-gem submodule runners, so these rows are a host
+registration prerequisite. The findings reader also requires the
+lex-tasker `fix/tasker-runtime-compatibility` persistence changes (task.failed/
+task.skipped statuses and the task `results` column); without them it returns
+an explicit `task_results_unavailable` status rather than an empty success.
+The reference host's submodule loader does not consult `data_required?` or
+`enabled` before starting this consumer; newer hosts may gate it. The default
+HTTP route is `POST /api/extensions/eval_canary/runners/technical/evaluate_change`;
+there is no MCP tool. The other Eval runners retain their existing local policy.
+The component defaults to disabled.
 
 The parent `extensions.eval.enabled` switch may be omitted. Setting it to
 `false` overrides the canary opt-in. Disabling either switch skips assessment

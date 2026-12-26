@@ -120,7 +120,7 @@ module Legion
             required = gate && gate[:enabled]
             assess_quality(stages: stages, issues: issues, required: required, threshold: gate && gate[:threshold]) unless required == false
 
-            confidence = calculate_confidence(stages)
+            confidence = calculate_confidence(stages, quality_gate_enabled: required == true)
             verdict = review_verdict(stages: stages, required: required, confidence: confidence)
 
             build_result(passed: verdict == 'approve', verdict: verdict, stages: stages, issues: issues, confidence: confidence,
@@ -143,8 +143,12 @@ module Legion
 
             route, route_error = pinned_review_route(models: models)
             return unavailable_review(reason: route_error) if route_error
-            return llm_review(code, context, model_spec: route) if route
 
+            if route
+              return unavailable_review(reason: 'a pinned review route cannot satisfy a multi-review panel') if count && count > 1
+
+              return llm_review(code, context, model_spec: route)
+            end
             return adversarial_llm_review(code, context, count: count, models: models) if count && count > 1
 
             llm_review(code, context, model_spec: build_model_assignments(1, models).first)
@@ -176,17 +180,25 @@ module Legion
           end
 
           def blank_review_pin?(value)
-            value.nil? || (value.is_a?(String) && value.strip.empty?)
+            value.nil? || ((value.is_a?(String) || value.is_a?(Symbol)) && value.to_s.strip.empty?)
           end
 
           def pinned_route_error(route)
             return 'pinned review route provider, instance and model must be non-empty text' unless
-              %i[provider instance model].all? { |key| route[key].is_a?(String) || route[key].respond_to?(:to_sym) }
+              %i[provider instance model].all? { |key| !blank_review_pin?(route[key]) }
+            return 'pinned review route model must be an exact model name, not a routing alias' if auto_routing_model?(route[:model])
             return 'pinned review route provider must be vllm' unless route[:provider].to_sym == :vllm
             return 'pinned review route max_tokens must be a positive integer' unless route[:max_tokens].is_a?(Integer) && route[:max_tokens].positive?
             return 'pinned review route maximum_attempts must be 1' unless route[:maximum_attempts] == 1
 
             nil
+          end
+
+          def auto_routing_model?(value)
+            aliases = Array(Legion::Settings.dig(:llm, :router, :auto_routing_model_aliases))
+                      .map { |entry| entry.to_s.strip.downcase }.reject(&:empty?)
+            aliases = %w[legionio auto copilot-utility-small] if aliases.empty?
+            aliases.include?(value.to_s.strip.downcase)
           end
 
           def unavailable_review(reason:)
@@ -374,20 +386,20 @@ module Legion
             stage&.dig(:passed) == true
           end
 
-          def calculate_confidence(stages)
-            scores = stage_scores(stages)
+          def calculate_confidence(stages, quality_gate_enabled: false)
+            scores = stage_scores(stages, quality_gate_enabled: quality_gate_enabled)
             return 0.5 if scores.empty?
 
             scores.sum / scores.size
           end
 
-          def stage_scores(stages)
+          def stage_scores(stages, quality_gate_enabled: false)
             scores = []
             scores << (stage_passed?(stages[:syntax]) ? 1.0 : 0.0) if stages[:syntax]
             scores << (stage_passed?(stages[:security]) ? 1.0 : 0.0) if stages[:security]
             scores << (stage_passed?(stages[:specs]) ? 1.0 : 0.3) if stages[:specs]
             scores << stages.dig(:llm_review, :confidence) if stages[:llm_review]
-            scores << stages.dig(:quality_gate, :aggregate) if stages.dig(:quality_gate, :aggregate)
+            scores << stages.dig(:quality_gate, :aggregate) if quality_gate_enabled && stages.dig(:quality_gate, :aggregate)
             scores
           end
 

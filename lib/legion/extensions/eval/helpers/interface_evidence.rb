@@ -18,7 +18,7 @@ module Legion
 
           # Only the operator's measured public members are eligible. The list
           # carries neither counts nor an indication of the expected result.
-          def member_choices
+          def member_choices(**)
             return unless id && owner_name?(@owner.name) && current_methods?
 
             { owner: @owner.name, names: @methods.keys.map(&:name).sort.freeze }.freeze
@@ -135,7 +135,7 @@ module Legion
 
               retain = named_fields(fields['retain'])
               repair = repair_counts(fields['repair'])
-              return unless retain && repair && retain.values.all? { |n| count?(n) }
+              return unless retain && repair && retain.values.all? { |n| count?(value: n) }
 
               targets = retain.merge(repair.transform_values { |pair| pair['expected'] })
               return if targets.empty? || targets.key?(fields['attempted_operation']) || targets.size != retain.size + repair.size
@@ -146,7 +146,7 @@ module Legion
             def repair_counts(fields)
               named_fields(fields)&.transform_values do |counts|
                 pair = named_fields(counts)
-                break unless pair&.size == 2 && count?(pair['expected']) && count?(pair['observed']) && pair['expected'] != pair['observed']
+                break unless pair&.size == 2 && count?(value: pair['expected']) && count?(value: pair['observed']) && pair['expected'] != pair['observed']
 
                 pair
               end
@@ -161,31 +161,31 @@ module Legion
             case observation
             in { source: 'trusted_host_control', measured: true, criterion: 'public_interface', control: String => metric,
                  attempted_operation: String => member, expected_count: Integer => expected, observed_count: Integer => actual, **nil }
-              labels == ['public_interface'] && metric?(metric) && member_name?(member) &&
-                count?(expected) && count?(actual) && expected != actual
+              labels == ['public_interface'] && metric?(name: metric) && member_name?(member) &&
+                count?(value: expected) && count?(value: actual) && expected != actual
             in { source: 'declaration', criterion: 'public_interface', control: 'unsupported_arguments', observed_input: Hash => counts, **nil }
-              labels == %w[call_preserved public_interface] && parameter_mismatch?(counts)
+              labels == %w[call_preserved public_interface] && parameter_mismatch?(counts: counts)
             in { source: 'syntax_tree', criterion: 'call_preserved', control: 'changed_literal', argument_kind: 'positional' | 'keyword',
                  argument_position: Integer => index, **nil }
-              labels == ['call_preserved'] && count?(index) && index.positive?
+              labels == ['call_preserved'] && count?(value: index) && index.positive?
             else
               false
             end
           end
 
-          def self.metric?(name)
+          def self.metric?(name:, **)
             name.is_a?(String) && name.ascii_only? && name.match?(/\A[a-z][a-z0-9_]{0,63}\z/)
           end
 
           # The wire representation uses unsigned 32-bit counts.
-          def self.count?(value)
+          def self.count?(value:, **)
             value.is_a?(Integer) && value.between?(0, 0xffff_ffff)
           end
 
-          def self.parameter_mismatch?(counts)
+          def self.parameter_mismatch?(counts:, **)
             return false unless counts in { minimum: Integer => lower, maximum: Integer | nil, supplied: Integer,
                                             missing_keywords: Integer, extra_keywords: Integer, **nil }
-            return false unless counts.values.compact.all? { |value| count?(value) }
+            return false unless counts.values.compact.all? { |value| count?(value: value) }
 
             upper = counts[:maximum]
             return false if upper && upper < lower
@@ -233,7 +233,7 @@ module Legion
               return unless fields.is_a?(Hash) && fields.keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
 
               named = fields.transform_keys(&:to_s)
-              named if named.size == fields.size && named.keys.all? { |key| Legion::Extensions::Eval::Helpers::InterfaceEvidence.metric?(key) }
+              named if named.size == fields.size && named.keys.all? { |key| Legion::Extensions::Eval::Helpers::InterfaceEvidence.metric?(name: key) }
             end
 
             def declaration_text?(text)
@@ -318,7 +318,7 @@ module Legion
 
           def verified_counts(data)
             data = named_fields(data)
-            return unless data&.any? && data.values.all? { |count| self.class.count?(count) }
+            return unless data&.any? && data.values.all? { |count| self.class.count?(value: count) }
             return if data.keys.any? { |name| @methods.keys.any? { |member| member.to_s == name } }
 
             data.sort.to_h.freeze
