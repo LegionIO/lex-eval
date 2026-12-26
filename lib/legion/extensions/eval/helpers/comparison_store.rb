@@ -17,7 +17,7 @@ module Legion
           include Legion::Logging::Helper
 
           def self.read_only(root:, bytes: nil, **)
-            bytes ||= Legion::Extensions::Eval.settings[:comparison][:record_bytes]
+            bytes ||= Legion::Settings.dig(:extensions, :eval, :comparison, :record_bytes) || 4_194_304
             Legion::Extensions::Eval::Helpers::ComparisonStore::ReadOnly.new(root: root, bytes: bytes)
           end
 
