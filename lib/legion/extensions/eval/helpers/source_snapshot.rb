@@ -2,6 +2,7 @@
 
 require 'digest/sha2'
 require 'fileutils'
+require 'legion/json'
 require 'legion/logging'
 
 module Legion
@@ -11,10 +12,11 @@ module Legion
         # The calling operation supplies these checksum-approved source bytes.
         # No source is loaded or added to the controller's load path.
         class SourceSnapshot
+          include Legion::JSON::Helper
           include Legion::Logging::Helper
 
           def initialize(snapshot:, **)
-            unless snapshot.is_a?(Hash) && (snapshot.keys - %i[target_path readonly_sources setup]).empty?
+            unless snapshot.is_a?(Hash) && (snapshot.keys - %i[target_path readonly_sources setup child_settings]).empty?
               raise ArgumentError, 'invalid trusted source snapshot'
             end
 
@@ -29,6 +31,11 @@ module Legion
               sources[canonical] = verified_source(entry: entry)
             end.freeze
             @setup = verified_source(entry: snapshot[:setup]) unless snapshot[:setup].nil?
+            return unless snapshot.key?(:child_settings)
+
+            raise ArgumentError, 'invalid snapshot child settings' unless snapshot[:child_settings].is_a?(Hash)
+
+            @child_settings_json = json_dump(snapshot[:child_settings]).freeze
           end
 
           def stage(dir:, code:, **)
@@ -93,6 +100,10 @@ module Legion
               "snapshot_preloaded = -> { $LOADED_FEATURES.any? { |loaded| snapshot_features.any? { |feature, _| loaded.end_with?('/' + feature + '.rb') } } }",
               "raise 'source snapshot already loaded' if snapshot_preloaded.call"
             ]
+            if @child_settings_json
+              lines << "require 'legion/settings'"
+              lines << "Legion::Settings.get.load_module_settings(Legion::JSON.load(#{@child_settings_json.dump}))"
+            end
             lines << "require File.expand_path('snapshot_setup.rb', __dir__)" if @setup
             lines.push(
               "raise 'setup preloaded a source snapshot' if snapshot_preloaded.call",

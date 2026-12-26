@@ -291,6 +291,13 @@ be canonical relative lowercase Ruby paths under `lib/`; traversal, absolute pat
 duplicates, and extra load-path options are refused. Runner arguments cannot enable
 the mode. The controller never loads the supplied source or changes its load path.
 
+The trusted snapshot may also supply a `child_settings` hash. The loader seeds
+these Legion settings in the child before setup registers its defaults. For
+example, `child_settings: { extensions: { example: { enabled: false } } }`
+preserves a boolean `false` without changing the controller or setup file.
+The loader digest covers these settings. Only supply nonsecret configuration
+that the code under test may read.
+
 The child receives only its private `lib` search path. A separate setup file runs
 before an ordinary require of the raw target. Setup must contain only approved
 dependencies and fixtures; preloading any staged feature is refused. The loader

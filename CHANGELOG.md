@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.39] - 2026-12-25
+
+### Added
+- Allow trusted canonical snapshots to seed child-only Legion settings before setup. The native loader digest binds the settings without changing setup or target bytes, controller settings, or approval policy.
+
 ## [0.3.38] - 2026-12-25
 
 ### Added

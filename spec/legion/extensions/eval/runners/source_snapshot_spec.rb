@@ -70,6 +70,33 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
     expect(evidence[:source_snapshot].to_s).not_to include(context_source, setup, 'SETUP_READY')
   end
 
+  it 'seeds typed settings before setup only in the canonical worker and binds them to its loader' do
+    bootstrap = <<~RUBY
+      require 'legion/settings'
+      Legion::Settings.get.load_module_settings(extensions: { snapshot_fixture: { enabled: true } })
+      raise 'unexpected worker settings' unless Legion::Settings[:extensions][:snapshot_fixture][:enabled] == false
+      #{setup}
+    RUBY
+    snapshot[:setup] = { source: bootstrap, sha256: Digest::SHA256.hexdigest(bootstrap) }
+    snapshot[:child_settings] = { extensions: { snapshot_fixture: { enabled: false } } }
+    receiver = client
+    snapshot[:child_settings][:extensions][:snapshot_fixture][:enabled] = true
+
+    result = receiver.evaluate_behavior(code: code, spec_code: suite)
+    expect(result[:passed]).to be true
+    identity = result.dig(:stages, :specs, :evidence, :source_snapshot)
+    expect(identity[:setup_sha256]).to eq(snapshot[:setup][:sha256])
+    expect(Legion::Settings[:extensions][:snapshot_fixture]).to be_nil
+
+    snapshot[:child_settings][:extensions][:snapshot_fixture] = { enabled: false, label: 'second worker' }
+    runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(source_snapshot: snapshot)
+    changed = Legion::Extensions::Eval::Client.new(spec_runner: runner).evaluate_behavior(code: code, spec_code: suite)
+    expect(changed[:passed]).to be true
+    other = changed.dig(:stages, :specs, :evidence, :source_snapshot)
+    expect(other.except(:loader_sha256)).to eq(identity.except(:loader_sha256))
+    expect(other[:loader_sha256]).not_to eq(identity[:loader_sha256])
+  end
+
   it 'keeps approved context immutable when caller objects change after construction' do
     receiver = client
     snapshot[:readonly_sources][context_path][:source].replace('# replaced caller data')
@@ -93,7 +120,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
 
   it 'rejects unapproved shapes, paths, checksums and target collisions before starting a child' do
     expect(Process).not_to receive(:spawn)
-    invalid = [snapshot.merge(target_path: '../outside.rb'), snapshot.merge(target_path: '/tmp/outside.rb'),
+    invalid = [snapshot.merge(child_settings: 'false'), snapshot.merge(target_path: '../outside.rb'), snapshot.merge(target_path: '/tmp/outside.rb'),
                snapshot.merge(load_path: '/tmp'), snapshot.merge(readonly_sources: { '../context.rb' => snapshot[:readonly_sources][context_path] }),
                snapshot.merge(readonly_sources: { target_path => snapshot[:readonly_sources][context_path] }),
                snapshot.merge(readonly_sources: { context_path => { source: context_source, sha256: '0' * 64 } }),
