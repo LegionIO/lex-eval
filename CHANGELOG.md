@@ -1,4 +1,192 @@
 # Changelog
+## [0.3.41] - 2026-12-26
+
+### Fixed
+- Fail closed for undersized pinned review panels, automatic model aliases, malformed native review metadata, and advisory quality-gate scoring.
+- Preserve measured comparison vectors across lock contention and use the configured read-only record limit.
+- Raise the Legion Data compatibility floor and report unavailable canary task persistence explicitly.
+
+
+## [0.3.40] - 2026-12-25
+
+### Fixed
+- Preserve parent Ruby and Bundler runtime paths in isolated spec workers without changing inert BatchVerifier delivery.
+
+## [0.3.39] - 2026-12-25
+
+### Added
+- Allow trusted canonical snapshots to seed child-only Legion settings before setup. The native loader digest binds the settings without changing setup or target bytes, controller settings, or approval policy.
+
+## [0.3.38] - 2026-12-25
+
+### Added
+- Route opt-in Growth reviews through exact local vLLM provider, instance, model, positive output budget and one-attempt controls; reject incomplete pins before dispatch and preserve native review metadata.
+- Stage sealed batch-verifier input by digest without changing ordinary SpecRunner behavior.
+
+## [0.3.37] - 2026-12-25
+
+### Added
+- Make comparison verdicts terminal after persistence and add a read-only authenticated comparison-store API that verifies existing records without creating roots, keys, or artifacts. Preserve blind scorecard ordering, immutable records, and late-origin reveal checks.
+
+## [0.3.36] - 2026-12-25
+
+### Added
+- Provide an explicit SpecRunner batch-verifier operation that delivers exact candidate bytes without auto-requiring them in the grading process. Bind inert delivery to actual native evidence, retain ordinary source loading by default, and leave scope authorization, independent approval and execution isolation requirements unchanged.
+
+## [0.3.35] - 2026-12-25
+
+### Added
+- Add native first-attempt check-vector comparison with authenticated baseline and producer evidence, pinned controls, immutable blind scores and committed late origin reveal. Preserve prior positives and strict win/tie/loss/unassessed outcomes without granting approval or adoption.
+
+### Fixed
+- Select inline spec execution through an actual SpecRunner operation rather than a caller trust flag. Preserve operation scope, currentness, review and isolation checks; legacy option names remain data only.
+- Allow enabled local project verification independently of extension-wide remote/MCP availability. Keep existing per-operation dispatch policy and source/project integrity checks.
+
+## [0.3.34] - 2026-12-25
+
+### Added
+- Let trusted local hosts review a complete candidate project before publishing any changed file. Pin the original tree and full candidate overlay, check every change for syntax/security before existing isolated Exec project tests, preserve ordinary independent review policy, and return source/spec/config identities without source bodies. Require explicitly approved verification roots; never publish or load project code in the controller.
+
+## [0.3.33] - 2026-12-25
+
+### Added
+- Let trusted local spec clients stage a raw target at its canonical private lib path with checksum-approved readonly context and separate setup. Use ordinary child-only requires, reject preloaded or noncanonical sources, and bind every staged source, setup, loader, and spec before and after execution. Preserve direct flat mode and approval policy.
+
+## [0.3.32] - 2026-12-25
+
+### Added
+- Let a trusted local client opt into forwarding actual sanitized syntax, security, and spec measurements to the existing model review context. Preserve complete code, ordinary defaults, and independent approval policy without forwarding test bodies, expected values, or error details.
+
+## [0.3.31] - 2026-12-25
+
+### Added
+- Let a trusted local client measure behavior through the existing syntax, security, and spec checks without issuing approval or making a model call. Keep generated-code review policy unchanged.
+
+### Fixed
+- Record the deterministic behavior API batch as 0.3.31 instead of reusing 0.3.30.
+
+## [0.3.30] - 2026-12-25
+
+### Added
+- Let a trusted local spec client opt into opaque per-example statuses and reconciled counts bound to the actual child PID and source, suite, and report digests. Omit descriptions, exceptions, expected values, and source text; preserve the default review contract and execution guards.
+
+## [0.3.29] - 2026-12-24
+
+### Fixed
+- Compare recommendations before confidence in paired reviews. A confident rejection can no longer win over an approval. Keep the original reviews and signed confidence delta.
+- Review only the supplied evidence using the standard structured call with tools and debate disabled. Preserve the requested provider and model.
+
+## [0.3.28] - 2026-12-24
+
+### Added
+
+- Check one missing required keyword on an approved public call against the caller parameter selected by an independent review. Leave unrelated changes unassessed without running the proposal.
+
+## [0.3.27] - 2026-12-24
+
+### Fixed
+- Stop awarding full credit for absent tests and optional model reviews in the generated-code preflight. Factory 0.1.9 or later scores partial evidence. Supplied tests still require a verified result when enabled.
+
+## [0.3.26] - 2026-12-24
+
+### Added
+
+- Let a local reviewer restore a measured comparison from preapproved primary and held-out observations. Require one shared result, the exact loaded implementation and a verified original failure before returning the private reference. No proposed operation runs during review.
+
+## [0.3.25] - 2026-12-24
+
+### Added
+
+- Let a local reviewer opt into counts that a proposed operation met or missed. Compare two verified attempts to see which requirements a revision preserved, fixed or broke while keeping each independent grade intact.
+
+## [0.3.24] - 2026-12-24
+
+### Added
+
+- Offer the measured public method names and their owner for an optional method-only repair. Validate a proposed list against the approved Ruby declarations without loading the named class or revealing measurements.
+
+## [0.3.23] - 2026-12-24
+
+### Added
+
+- Compare a supported public call against independent observations under an explicit local contract. Withhold credit if the approved outcome is ambiguous or the measurements have changed. Keep the static missing-method check separate.
+
+## [0.3.22] - 2026-12-24
+
+### Added
+
+- Explain a failed public call with a verified local observation or a measured argument mismatch. Preserve the independent verdict and keep the expected operation private.
+
+## [0.3.21] - 2026-12-24
+
+### Fixed
+
+- Honor an Eval or canary opt-out before assessing GitHub events or reading saved findings, including when the reader is already loaded.
+
+## [0.3.20] - 2026-12-24
+
+### Added
+
+- Keep GitHub's source screening separate from required-check grades. Return historical findings for review and offer a screened-only view of the newest revision per source for independent learning.
+- Let an already loaded GitHub collector recheck origin locally after validating stored receipts. Unknown, mismatched or superseded evidence cannot supply an independent finding.
+
+## [0.3.19] - 2026-12-24
+
+### Added
+
+- Check a proposed repair for a missing public method against an operator-supplied Ruby interface and independent controls. Verify the call, arguments and surrounding source without running the proposal.
+- Expose the ordered comparison criteria and descriptions to local reviewers without disclosing the expected implementation.
+
+### Fixed
+
+- Assess timer and settings failures independently. The positive control must still pass every check.
+
+## [0.3.18] - 2026-12-24
+
+### Fixed
+
+- Order verified GitHub findings by event time before applying the requested result limit. Keep the task receipt cutoff, bound the recent scan to 512 rows by default and omit unrelated payloads.
+- Check that directory isolation uses the fixture method. Leave overlapping settings stubs and non-text proposals unassessed.
+
+### Added
+
+- Let a local operator attach a measured directory counterexample to a matching failed comparison. Independent host readings cannot alter a verdict or execute a proposal.
+
+## [0.3.17] - 2026-12-24
+
+### Fixed
+
+- Keep fixture comparisons unassessed when the baseline, candidate or independent control is missing. A failed static comparison no longer reports success.
+- Verify the groups, hooks, helpers and fixture setup around each assertion. Recognize inert timer construction and scoped settings delegation while checking that the absent-directory example is independent of the host's files.
+
+### Added
+
+- Retain bounded GitHub check episodes, recovery evidence, issue closure and reopening records separately from the final PR-head grade. Preserve incomplete or truncated history as such.
+
+## [0.3.16] - 2026-12-24
+
+### Added
+
+- Add an opt-in technical evaluation for recorded GitHub events. Verify the Tasker parent, relationship, tenant and child results before exposing findings to a local client.
+- Compare isolated Ruby fixture revisions by static analysis. No proposed source is loaded, executed or published.
+
+## [0.3.15] - 2026-12-23
+
+### Fixed
+
+- Make `Legion::Extensions::Eval::Runners::AgenticReview.review_output` callable by the CodeReview runner and the client. Use the host's native `llm_structured` helper and record each model attempt.
+- Align `passed` with the approval verdict. A confident rejection, revision request, malformed response or unavailable required reviewer cannot produce an approval.
+- Count actual votes in a complete review panel. Reject unavailable required quality checks and keep optional scores advisory. Preserve disabled stages and return the original task fields.
+- Run trusted local specs in a separate process group with a deadline and bounded report files. Require a completed, passing example before crediting a suite. A timeout terminates the group and reaps its leader.
+- Keep spec execution local to an explicitly trusted Eval client when the host enables spec checks. Supplied jobs cannot grant permission. Preserve Mind Growth review without a spec body.
+- Use the structured LLM helper and its validated response for dataset judgments. Missing, malformed or incomplete judgments and empty code checks receive zero credit.
+- Preserve fractional averages when the model returns integer scores.
+
+### Changed
+
+- Keep approval and escalation thresholds in `extensions.eval.review`. Existing Codegen validation options still select which stages run.
+- Read optional validation controls from the MCP settings owner. Standalone checks run without installing a substitute validation profile.
+- Require `legion-logging` 1.5.0 and `legion-settings` 1.4.5 or later for tagged logging, structured exceptions and reloadable defaults. Standalone checks still run without the optional LLM.
 
 ## [0.3.14] - 2026-11-05
 
@@ -27,7 +215,7 @@
 - Multi-provider model diversity for adversarial K-factor LLM review (`review_models:` kwarg)
 - `build_model_assignments` cycles available providers, skips unavailable; falls back to default only when review_models is nil/empty or all providers unavailable
 - `provider_available?` checks `Settings[:llm][:providers][sym][:enabled]`
-- `llm_review` accepts `model_spec:` and forwards `model:`/`provider:` to `AgenticReview.review_output`
+- `llm_review` accepts `model_spec:` and forwards `model:`/`provider:` to `Legion::Extensions::Eval::Runners::AgenticReview.review_output`
 - Settings fallback: `codegen.self_generate.validation.review_models` (default `[]`)
 
 ## [0.3.10] - 2026-03-28
@@ -36,7 +224,7 @@
 - K-factor adversarial LLM review (`review_k:` kwarg, default 1)
 
 ### Fixed
-- `CodeReview#llm_review`: pass `input: context` and `review_prompt:` to `AgenticReview.review_output` instead of the unknown `criteria:` and `context:` kwargs which were silently absorbed by `**`
+- `Legion::Extensions::Eval::Runners::CodeReview#llm_review`: pass `input: context` and `review_prompt:` to `Legion::Extensions::Eval::Runners::AgenticReview.review_output` instead of the unknown `criteria:` and `context:` kwargs which were silently absorbed by `**`
 
 ## [0.3.9] - 2026-03-28
 

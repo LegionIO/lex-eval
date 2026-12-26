@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'support/structured_review'
 
 RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
   describe '.review_generated' do
@@ -96,7 +97,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         stub_const('Legion::Extensions::Factory::Helpers::QualityGate', Module.new do
           def self.score(completeness:, correctness:, quality:, security:, **opts)
             threshold = opts[:threshold] || 0.8
-            aggregate = (completeness * 0.35) + (correctness * 0.35) + (quality * 0.20) + (security * 0.10)
+            values = { completeness: completeness, correctness: correctness, quality: quality, security: security }
+            weights = { completeness: 0.35, correctness: 0.35, quality: 0.20, security: 0.10 }.slice(*values.compact.keys)
+            aggregate = weights.sum { |key, weight| values.fetch(key) * weight } / weights.values.sum
             { pass: aggregate >= threshold, aggregate: aggregate.round(4), threshold: threshold,
               scores: { completeness: completeness, correctness: correctness, quality: quality, security: security } }
           end
@@ -165,7 +168,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
         result = described_class.review_generated(code: valid_code, spec_code: '', context: {})
         qg = result[:stages][:quality_gate]
-        expect(qg[:scores]).to include(:completeness, :correctness, :quality, :security)
+        expect(qg[:scores]).to eq(completeness: 1.0, correctness: nil, quality: nil, security: 1.0)
       end
     end
 
@@ -173,8 +176,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
       let(:approve_review) { { passed: true, issues: [], confidence: 0.8 } }
 
       before do
-        allow(described_class).to receive(:llm_available?).and_return(true)
-        allow(described_class).to receive(:validation_settings).and_return({ llm_review: true, syntax_check: false })
+        allow(Legion::Settings).to receive(:dig).and_call_original
+        allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return({ llm_review: true, syntax_check: false })
         allow(described_class).to receive(:llm_review).and_return(approve_review)
       end
 
@@ -196,8 +199,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
     describe 'multi-provider adversarial review' do
       before do
-        allow(described_class).to receive(:llm_available?).and_return(true)
-        allow(described_class).to receive(:validation_settings).and_return({ llm_review: true, syntax_check: false })
+        allow(Legion::Settings).to receive(:dig).and_call_original
+        allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return({ llm_review: true, syntax_check: false })
       end
 
       context 'with review_models provided' do
@@ -275,16 +278,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
       context 'when review_models is nil (settings fallback)' do
         it 'reads review_models from settings when not passed' do
-          allow(Legion::Settings).to receive(:dig).and_return(nil)
           allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
-            { llm_review: true, syntax_check: false }
+            { llm_review: true, syntax_check: false, review_k: 2, review_models: [{ provider: :bedrock, model: 'claude-sonnet' }] }
           )
-          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation,
-                                                        :review_k).and_return(2)
-          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation,
-                                                        :review_models).and_return(
-                                                          [{ provider: :bedrock, model: 'claude-sonnet' }]
-                                                        )
           allow(described_class).to receive(:provider_available?).with(:bedrock).and_return(true)
 
           specs_received = []
@@ -352,6 +348,65 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
             review_k: 1, review_models: models
           )
           expect(spec_received).to be_nil
+        end
+      end
+
+      context 'with an exact pinned local review route' do
+        include_context 'with a structured reviewer'
+        let(:pinned_route) do
+          { provider: :vllm, instance: 'helios-0001', model: 'reviewer', max_tokens: 2048, maximum_attempts: 1 }
+        end
+
+        before do
+          allow(Legion::Settings).to receive(:dig).and_call_original
+          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
+            { llm_review: true, syntax_check: false }
+          )
+          allow(Legion::LLM).to receive(:structured).and_return(
+            { data: { confidence: 0.8, recommendation: 'approve', issues: [], explanation: 'Checked.' }, valid: true,
+              metadata: { request_id: 'req-local', tokens: { input: 5, output: 7 }, routing: pinned_route } }
+          )
+        end
+
+        it 'dispatches the exact route with one attempt and the bounded output budget' do
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [pinned_route])
+
+          expect(result.dig(:stages, :llm_review)).to include(
+            passed: true, provider: :vllm, instance: 'helios-0001', model: 'reviewer',
+            max_tokens: 2048, maximum_attempts: 1, metadata: hash_including(request_id: 'req-local')
+          )
+          expect(Legion::LLM).to have_received(:structured).once.with(
+            hash_including(provider: :vllm, instance: 'helios-0001', model: 'reviewer',
+                           max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
+          )
+        end
+
+        it 'rejects an incomplete pin without dispatching a fallback review' do
+          incomplete = pinned_route.except(:provider)
+
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [incomplete])
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(result.dig(:stages, :llm_review, :error)).to include('provider')
+          expect(Legion::LLM).not_to have_received(:structured)
+        end
+        it 'rejects a pinned route instead of shrinking a requested panel' do
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {},
+                                                    review_k: 3, review_models: [pinned_route])
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(result.dig(:stages, :llm_review, :error)).to include('multi-review panel')
+          expect(Legion::LLM).not_to have_received(:structured)
+        end
+
+        it 'rejects automatic model aliases as exact pins' do
+          alias_route = pinned_route.merge(model: :auto)
+
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [alias_route])
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(result.dig(:stages, :llm_review, :error)).to include('routing alias')
+          expect(Legion::LLM).not_to have_received(:structured)
         end
       end
     end
