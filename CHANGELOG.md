@@ -1,4 +1,9 @@
 # Changelog
+## [0.3.43] - 2026-12-27
+
+### Fixed
+- Stage `candidate_a.rb` in the spec-runner workspace and pass `GROWTH_CANDIDATE_A` in the child env so candidate-based A specs (e.g. the v2 growth contract) load the code under test. Loaded-feature specs (v1) are unaffected.
+
 ## [0.3.42] - 2026-12-26
 
 ### Added

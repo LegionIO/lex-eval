@@ -48,6 +48,11 @@ module Legion
               else
                 File.binwrite(File.join(dir, 'generated.rb'), code)
               end
+              # Candidate-based A specs (e.g. the v2 contract) read the
+              # candidate bytes from GROWTH_CANDIDATE_A. Stage the code
+              # under test so both loaded-feature and candidate-based
+              # specs can run in the same child.
+              File.binwrite(File.join(dir, 'candidate_a.rb'), code)
               File.binwrite(File.join(dir, '.rspec'), rspec_options)
               File.binwrite(File.join(dir, 'spec', 'generated_spec.rb'), spec_code)
               digests = source_digests(dir: dir) if @evidence
@@ -100,7 +105,8 @@ module Legion
               'GEM_HOME' => Gem.dir, 'GEM_PATH' => Gem.path.join(File::PATH_SEPARATOR),
               'BUNDLE_GEMFILE' => ENV.fetch('BUNDLE_GEMFILE'), 'BUNDLE_LOCKFILE' => ENV.fetch('BUNDLE_LOCKFILE', nil),
               'BUNDLE_FROZEN' => 'true', 'BUNDLE_AUTO_INSTALL' => 'false', 'BUNDLE_IGNORE_CONFIG' => 'true',
-              'LEGION_DNS_BOOTSTRAP' => 'false'
+              'LEGION_DNS_BOOTSTRAP' => 'false',
+              'GROWTH_CANDIDATE_A' => File.join(dir, 'candidate_a.rb')
             }
             %w[RUBYLIB LANG LC_ALL BUNDLE_PATH BUNDLE_WITHOUT].each do |key|
               environment[key] = ENV[key] if ENV.key?(key)
