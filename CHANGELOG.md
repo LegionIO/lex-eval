@@ -1,4 +1,9 @@
 # Changelog
+## [0.3.42] - 2026-12-26
+
+### Added
+- Verify candidate execution isolation through the real transfer execution path using harmless disposable fixtures: positive control with declared inputs and writable scratch, isolation probes for protected reads, writes outside scratch, sockets, child processes and controller-held expected answers, and transfer input construction excluding expected outputs.
+
 ## [0.3.41] - 2026-12-26
 
 ### Fixed

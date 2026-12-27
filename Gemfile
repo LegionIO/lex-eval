@@ -9,4 +9,5 @@ group :development do
   gem 'rubocop-legion', '~> 0.1'
   gem 'sequel', '~> 5.0'
   gem 'sqlite3'
+  gem 'lex-exec', path: '../lex-exec'
 end
