@@ -637,6 +637,8 @@ representative independent check.
 
 ## Development
 
+The development bundle uses a sibling Exec checkout when available, or the published gem otherwise. CI stages Exec 0.1.19 at the same immutable revision for tests and dependency audit. Candidate execution requires the native macOS seatbelt runtime. Linux runs verify that unavailable isolation refuses execution, and the macOS matrix runs the full suite with the real boundary.
+
 ```bash
 bundle install
 mkdir -p tmp

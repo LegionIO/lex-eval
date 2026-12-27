@@ -9,12 +9,49 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
+    with:
+      companion-gems: &exec-companion >-
+        {"lex-exec":{"repository":"LegionIO/lex-exec","ref":"4dfe5318fed3a73f4acb88784854f3f27e5f6c78"}}
+
+  native-isolation:
+    name: Native isolation (Ruby ${{ matrix.ruby }})
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.4', '4.0']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out execution companion
+        uses: LegionIO/.github/actions/companion-gems@ef14bb68db4bc530509f5c31b1de364a5575a16b
+        with:
+          repositories: *exec-companion
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Run full suite with native execution isolation
+        run: |
+          test -x /usr/bin/sandbox-exec
+          mkdir -p tmp
+          bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt > tmp/rspec_stdout.txt 2> tmp/rspec_stderr.txt
+      - name: Retain native suite reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-eval-ruby-${{ matrix.ruby }}
+          path: |
+            tmp/rspec_*.txt
+            tmp/rspec_results.json
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
 
   security:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
+    with:
+      companion-gems: *exec-companion
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main
@@ -27,7 +64,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/stale.yml@main
 
   release:
-    needs: [ci, excluded-files]
+    needs: [ci, native-isolation, excluded-files]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: LegionIO/.github/.github/workflows/release.yml@main
     secrets:

@@ -1,4 +1,12 @@
 # Changelog
+
+## [0.3.44] - 2026-12-27
+
+### Fixed
+- Load the tested Exec companion through a guarded development path and stage the same exact revision for CI and dependency audit.
+- Exercise the complete transfer isolation suite on macOS while retaining fail-closed checks on every platform.
+- Remove obsolete version and developer-specific paths from the contributor guide.
+
 ## [0.3.43] - 2026-12-27
 
 ### Fixed

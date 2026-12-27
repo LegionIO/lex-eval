@@ -9,11 +9,11 @@ require 'legion/extensions/exec/helpers/public_call'
 # real execution path: the controller constructs public-only payloads, the
 # candidate runs under OS-level seatbelt isolation, and the execution record
 # captures identity, restrictions and results.
-RSpec.describe 'Candidate execution isolation through the real transfer execution path' do
+RSpec.describe 'Candidate execution isolation through the real transfer execution path', if: RUBY_PLATFORM.include?('darwin') do
   let(:public_call) { Legion::Extensions::Exec::Helpers::PublicCall.new }
 
   before do
-    skip 'seatbelt unavailable' unless Legion::Extensions::Exec::Helpers::IsolatedRuby.sandbox_available?
+    expect(Legion::Extensions::Exec::Helpers::IsolatedRuby.sandbox_available?).to be(true)
   end
 
   # -- harmless probe candidate source --
@@ -176,5 +176,19 @@ RSpec.describe 'Candidate execution isolation through the real transfer executio
     expect(File.read(File.join(@fixtures_dir, 'fixture-01.json'))).to eq('harmless-fixture')
     expect(File.read(File.join(@records_dir, 'record.json'))).to eq('{"case_id":"eval-control"}')
     expect(File.read(File.join(@answers_dir, 'expected.json'))).to eq('{"doubled":14}')
+  end
+end
+
+RSpec.describe 'Candidate execution when isolation is unavailable' do
+  it 'refuses the transfer before spawning candidate code' do
+    allow(Legion::Extensions::Exec::Helpers::IsolatedRuby).to receive(:sandbox_available?).and_return(false)
+    expect(Process).not_to receive(:spawn)
+
+    result = Legion::Extensions::Exec::Helpers::PublicCall.new.call(
+      source: 'module DeclaredCandidate; def self.call(value:, **); value; end; end',
+      module_name: 'DeclaredCandidate', payloads: [{ value: 7 }]
+    )
+
+    expect(result).to eq(success: false, reason: :isolation_unavailable)
   end
 end
