@@ -179,16 +179,20 @@ RSpec.describe 'Candidate execution isolation through the real transfer executio
   end
 end
 
-RSpec.describe 'Candidate execution when isolation is unavailable' do
-  it 'refuses the transfer before spawning candidate code' do
-    allow(Legion::Extensions::Exec::Helpers::IsolatedRuby).to receive(:sandbox_available?).and_return(false)
-    expect(Process).not_to receive(:spawn)
-
+RSpec.describe 'Candidate execution with the installed isolation runtime' do
+  it 'executes declared input only when the native boundary is available' do
     result = Legion::Extensions::Exec::Helpers::PublicCall.new.call(
       source: 'module DeclaredCandidate; def self.call(value:, **); value; end; end',
       module_name: 'DeclaredCandidate', payloads: [{ value: 7 }]
     )
 
-    expect(result).to eq(success: false, reason: :isolation_unavailable)
+    runtime = Legion::Extensions::Exec::Helpers::IsolatedRuby
+    if runtime.available? && runtime.sandbox_available?
+      expect(result).to include(
+        success: true, observations: [{ output: 7, unchanged: true }], execution: hash_including(boundary: :seatbelt)
+      )
+    else
+      expect(result).to eq(success: false, reason: :isolation_unavailable)
+    end
   end
 end

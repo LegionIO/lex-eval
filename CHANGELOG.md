@@ -5,6 +5,7 @@
 ### Fixed
 - Load the tested Exec companion through a guarded development path and stage the same exact revision for CI and dependency audit.
 - Exercise the complete transfer isolation suite on macOS while retaining fail-closed checks on every platform.
+- Verify the installed Exec isolation runtime with real staged inputs on each platform, without replacing dependency methods in the test.
 - Remove obsolete version and developer-specific paths from the contributor guide.
 
 ## [0.3.43] - 2026-12-27
