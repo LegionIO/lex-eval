@@ -26,6 +26,10 @@ module Legion
             BatchVerifier.new(sealed_data: sealed_data)
           end
 
+          def self.for_inert_snapshot(source_snapshot:)
+            InertSnapshot.new(source_snapshot: source_snapshot)
+          end
+
           def initialize(evidence: false, source_snapshot: nil, **)
             @source_snapshot = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(snapshot: source_snapshot) unless source_snapshot.nil?
             @evidence = evidence == true || !@source_snapshot.nil?
@@ -43,16 +47,7 @@ module Legion
             Dir.mktmpdir('legion-eval') do |dir|
               Dir.mkdir(File.join(dir, 'spec'))
               Dir.mkdir(File.join(dir, 'tmp'))
-              if @source_snapshot
-                @source_snapshot.stage(dir: dir, code: code)
-              else
-                File.binwrite(File.join(dir, 'generated.rb'), code)
-              end
-              # Candidate-based A specs (e.g. the v2 contract) read the
-              # candidate bytes from GROWTH_CANDIDATE_A. Stage the code
-              # under test so both loaded-feature and candidate-based
-              # specs can run in the same child.
-              File.binwrite(File.join(dir, 'candidate_a.rb'), code)
+              stage_candidate(dir: dir, code: code)
               File.binwrite(File.join(dir, '.rspec'), rspec_options)
               File.binwrite(File.join(dir, 'spec', 'generated_spec.rb'), spec_code)
               digests = source_digests(dir: dir) if @evidence
@@ -67,6 +62,16 @@ module Legion
           end
 
           private
+
+          def stage_candidate(dir:, code:)
+            if @source_snapshot
+              @source_snapshot.stage(dir: dir, code: code)
+            else
+              File.binwrite(File.join(dir, 'generated.rb'), code)
+            end
+            # Historical candidate-based A specs also read an independent copy.
+            File.binwrite(File.join(dir, 'candidate_a.rb'), code)
+          end
 
           def rspec_options
             "--require ./generated.rb\n"
@@ -192,6 +197,46 @@ module Legion
           def failure(reason:, exit_code: -1)
             { passed: false, output: '', errors: reason, exit_code: exit_code }
           end
+
+          # Preserve the canonical loader and setup as evidence only. RSpec adds
+          # ./lib to its load path even without -I, so stage outside that tree.
+          class InertSnapshot < SpecRunner
+            def initialize(source_snapshot:)
+              super(evidence: true)
+              @snapshot = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(snapshot: source_snapshot)
+              @target_path = source_snapshot.fetch(:target_path).to_s.dup.freeze
+            end
+
+            def run(code:, spec_code:, **)
+              unless [code, spec_code].all? { |source| source.is_a?(String) && source.valid_encoding? && !source.include?("\0") }
+                return failure(reason: 'invalid snapshot input')
+              end
+
+              super
+            end
+
+            private
+
+            def stage_candidate(dir:, code:)
+              @snapshot.stage(dir: File.join(dir, 'snapshot'), code: code)
+            end
+
+            def rspec_options
+              ''
+            end
+
+            def source_digests(dir:)
+              @snapshot.digests(dir: File.join(dir, 'snapshot')).merge(
+                spec_sha256:        Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest,
+                candidate_delivery: 'inert_snapshot'
+              )
+            end
+
+            def environment(dir:)
+              super.except('RUBYLIB').merge('GROWTH_CANDIDATE_A' => File.realpath(File.join(dir, 'snapshot', @target_path)))
+            end
+          end
+          private_constant :InertSnapshot
 
           # The admitted batch verifier keeps candidate bytes inert and stages
           # only the separately pinned input for trusted checks.

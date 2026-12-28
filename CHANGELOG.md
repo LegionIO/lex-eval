@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.47] - 2026-12-28
+
+### Added
+- Add trusted `SpecRunner.for_inert_snapshot` delivery for canonical target, dependency and setup bytes without loading candidate code into the grading process. Bind the delivery mode and canonical source digests in native evidence; preserve existing canonical and batch-verifier behavior.
+
 ## [0.3.46] - 2026-12-27
 
 ### Added

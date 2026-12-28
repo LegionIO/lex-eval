@@ -85,6 +85,16 @@ calling producer must still authenticate scope, admission, first attempt and
 the approved verifier before constructing it. This is data delivery, not an
 authorization grant or OS separation boundary.
 
+For a canonical multi-file snapshot, use
+`SpecRunner.for_inert_snapshot(source_snapshot: ...)`. It stages the pinned
+target, read-only dependencies and setup as data without preloading them,
+adding their libraries to the verifier load path, or executing setup.
+`GROWTH_CANDIDATE_A` identifies the staged target. Native evidence carries
+`candidate_delivery: 'inert_snapshot'` and the canonical source digests.
+Only the trusted verifier may choose this factory; it must execute candidate
+public calls through a separate isolation boundary. Existing canonical
+preloading and batch delivery retain their original semantics.
+
 Private authenticated controller records require a separate execution boundary
 that denies candidate access to controller records and sealed oracles. A temporary
 directory, private HOME and Open3 alone do not provide that boundary. The API does

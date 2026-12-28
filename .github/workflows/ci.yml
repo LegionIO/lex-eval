@@ -11,7 +11,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: &exec-companion >-
-        {"lex-exec":{"repository":"LegionIO/lex-exec","ref":"4dfe5318fed3a73f4acb88784854f3f27e5f6c78"}}
+        {"lex-exec":{"repository":"LegionIO/lex-exec","ref":"0ad529de45f873f99b51c065a7cc6b389419b434"}}
 
   native-isolation:
     name: Native isolation (Ruby ${{ matrix.ruby }})
