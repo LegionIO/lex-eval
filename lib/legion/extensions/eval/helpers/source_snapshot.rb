@@ -10,13 +10,16 @@ module Legion
     module Eval
       module Helpers
         # The calling operation supplies these checksum-approved source bytes.
-        # No source is loaded or added to the controller's load path.
+        # No source is loaded or added to the controller's load path. An
+        # optional source_root adds the owning gem's checkout lib to the child
+        # load path so staged cross-gem sources can require their siblings;
+        # pinned bytes are still the only staged or digested sources.
         class SourceSnapshot
           include Legion::JSON::Helper
           include Legion::Logging::Helper
 
           def initialize(snapshot:, **)
-            unless snapshot.is_a?(Hash) && (snapshot.keys - %i[target_path readonly_sources setup child_settings]).empty?
+            unless snapshot.is_a?(Hash) && (snapshot.keys - %i[target_path readonly_sources setup child_settings source_root]).empty?
               raise ArgumentError, 'invalid trusted source snapshot'
             end
 
@@ -31,6 +34,7 @@ module Legion
               sources[canonical] = verified_source(entry: entry)
             end.freeze
             @setup = verified_source(entry: snapshot[:setup]) unless snapshot[:setup].nil?
+            @source_root = verified_source_root(snapshot[:source_root]) unless snapshot[:source_root].nil?
             return unless snapshot.key?(:child_settings)
 
             raise ArgumentError, 'invalid snapshot child settings' unless snapshot[:child_settings].is_a?(Hash)
@@ -49,8 +53,12 @@ module Legion
             File.binwrite(File.join(dir, 'generated.rb'), loader)
           end
 
-          def lib_path(dir:, **)
-            File.realpath(File.join(dir, 'lib'))
+          # The staged lib shadows the source root: candidate bytes win while
+          # the root supplies the staged sources' sibling dependencies only.
+          def lib_paths(dir:, **)
+            paths = [File.realpath(File.join(dir, 'lib'))]
+            paths << @source_root if @source_root
+            paths
           end
 
           def digests(dir:, **)
@@ -83,6 +91,18 @@ module Legion
             end
 
             source.dup.freeze
+          end
+
+          def verified_source_root(value)
+            raise ArgumentError, 'invalid snapshot source root' unless value.is_a?(String) && !value.empty? && !value.include?("\0")
+
+            root = File.realpath(value)
+            lib = File.join(root, 'lib')
+            raise ArgumentError, 'snapshot source root must contain a lib directory' unless File.directory?(lib)
+
+            File.realpath(lib).freeze
+          rescue Errno::ENOENT, Errno::ENOTDIR => e
+            raise ArgumentError, "invalid snapshot source root: #{e.message}"
           end
 
           def checksum(dir:, path:)

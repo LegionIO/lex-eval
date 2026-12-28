@@ -187,4 +187,63 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'trusted canonical
     expect(result.dig(:stages, :specs, :errors)).to eq('spec evidence does not match execution')
     expect(result.dig(:stages, :specs)).not_to have_key(:evidence)
   end
+
+  describe 'cross-gem source_root staging' do
+    it 'adds source_root lib to the child load path so unstaged siblings resolve' do
+      Dir.mktmpdir('cross-gem-root-') do |gem_root|
+        lib = File.join(gem_root, 'lib', 'cross_gem_fixture')
+        FileUtils.mkdir_p(lib)
+        support_code = "module CrossGemFixture; module Support; VALUE = 42; end; end\n"
+        File.write(File.join(lib, 'support.rb'), support_code)
+
+        target_code = "require 'cross_gem_fixture/support'\nmodule CrossGemFixture; def self.total(**) = Support::VALUE; end\n"
+        cross_snapshot = { target_path: 'lib/cross_gem_fixture/target.rb', source_root: gem_root }
+        runner = Legion::Extensions::Eval::Helpers::SpecRunner.new(source_snapshot: cross_snapshot)
+        cross_suite = <<~RUBY
+          RSpec.describe('cross-gem staging') do
+            it('loads the support module from the source root') do
+              expect(CrossGemFixture.total).to eq(42)
+            end
+          end
+        RUBY
+        result = runner.run(code: target_code, spec_code: cross_suite)
+        expect(result[:passed]).to be(true), result.inspect
+      end
+    end
+
+    it 'includes source_root lib in lib_paths after the staged lib' do
+      Dir.mktmpdir('cross-gem-root-') do |gem_root|
+        FileUtils.mkdir_p(File.join(gem_root, 'lib'))
+        snap = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(
+          snapshot: { target_path: 'lib/cross_gem_fixture/target.rb', source_root: gem_root }
+        )
+        Dir.mktmpdir('staged-') do |staged|
+          FileUtils.mkdir_p(File.join(staged, 'lib'))
+          paths = snap.lib_paths(dir: staged)
+          expect(paths.size).to eq(2)
+          expect(paths.first).to end_with('/lib')
+          expect(paths.last).to eq(File.realpath(File.join(gem_root, 'lib')))
+        end
+      end
+    end
+
+    it 'returns a single lib path when no source_root is set' do
+      snap = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(
+        snapshot: { target_path: 'lib/cross_gem_fixture/target.rb' }
+      )
+      Dir.mktmpdir('staged-') do |staged|
+        FileUtils.mkdir_p(File.join(staged, 'lib'))
+        paths = snap.lib_paths(dir: staged)
+        expect(paths.size).to eq(1)
+      end
+    end
+
+    it 'rejects an invalid source_root' do
+      expect do
+        Legion::Extensions::Eval::Helpers::SourceSnapshot.new(
+          snapshot: { target_path: 'lib/cross_gem_fixture/target.rb', source_root: '/nonexistent/path' }
+        )
+      end.to raise_error(ArgumentError)
+    end
+  end
 end

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.45] - 2026-12-27
+
+### Added
+- **Cross-gem source_root staging:** `SourceSnapshot` accepts an optional `source_root` parameter. When set, its `lib/` directory is added to the child's load path after the staged lib, so a staged cross-gem target can require its sibling dependencies from the owning gem's checkout. `lib_path` replaced with `lib_paths` (returns an array). Existing snapshots without `source_root` are unchanged.
+- Permanent regressions: child loads an unstaged sibling from the source root; `lib_paths` returns both paths; single-path fallback when no root is set; invalid root is rejected. 14 examples, 0 failures.
+
 ## [0.3.44] - 2026-12-27
 
 ### Fixed

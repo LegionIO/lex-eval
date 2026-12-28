@@ -74,7 +74,7 @@ module Legion
 
           def execute(dir:, timeout:, size:)
             arguments = %w[exec rspec]
-            arguments.push('-I', @source_snapshot.lib_path(dir: dir)) if @source_snapshot
+            @source_snapshot&.lib_paths(dir: dir)&.each { |path| arguments.push('-I', path) }
             arguments.push('--format', 'json', '--out', 'tmp/rspec_results.json', '--format', 'progress', '--out', 'tmp/rspec_progress.txt')
             pid = ::Process.spawn(
               environment(dir: dir), RbConfig.ruby, Gem.bin_path('bundler', 'bundle'),
