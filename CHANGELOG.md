@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.48] - 2026-12-28
+
+### Fixed
+- Honor exact pinned review routes for providers other than vLLM instead of rejecting an independently enrolled trial before dispatch.
+- Require textual provider, instance and model pins; preserve the one-attempt output budget, exact-model requirement and refusal to replace an incomplete pin with a fallback.
+
 ## [0.3.47] - 2026-12-28
 
 ### Added

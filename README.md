@@ -42,6 +42,12 @@ temporary files and a private HOME are not an OS sandbox for arbitrary code.
 This API does not change `review_generated`, create owner approval, publish a
 product, or establish the separate authenticated blind-comparison contract.
 
+An exact `review_models` pin contains `provider`, `instance`, `model`,
+`max_tokens` and `maximum_attempts: 1`. It dispatches that provider directly,
+including non-vLLM providers; incomplete pins and automatic model aliases fail
+closed rather than selecting another reviewer. The enrolling owner remains
+responsible for checking observed route metadata against its frozen trial policy.
+
 
 ## Native blind check comparisons
 

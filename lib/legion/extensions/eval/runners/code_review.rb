@@ -185,9 +185,8 @@ module Legion
 
           def pinned_route_error(route)
             return 'pinned review route provider, instance and model must be non-empty text' unless
-              %i[provider instance model].all? { |key| !blank_review_pin?(route[key]) }
+              %i[provider instance model].all? { |key| (route[key].is_a?(String) || route[key].is_a?(Symbol)) && !blank_review_pin?(route[key]) }
             return 'pinned review route model must be an exact model name, not a routing alias' if auto_routing_model?(route[:model])
-            return 'pinned review route provider must be vllm' unless route[:provider].to_sym == :vllm
             return 'pinned review route max_tokens must be a positive integer' unless route[:max_tokens].is_a?(Integer) && route[:max_tokens].positive?
             return 'pinned review route maximum_attempts must be 1' unless route[:maximum_attempts] == 1
 
