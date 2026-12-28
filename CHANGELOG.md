@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.49] - 2026-12-28
+
+### Fixed
+- Recognize dynamic-code execution from Ruby call nodes rather than words inside literals, comments or method declarations. Keep actual calls, including interpolated and block-form calls, rejected.
+
 ## [0.3.48] - 2026-12-28
 
 ### Fixed

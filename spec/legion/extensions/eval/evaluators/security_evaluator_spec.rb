@@ -49,6 +49,43 @@ RSpec.describe Legion::Extensions::Eval::Evaluators::SecurityEvaluator do
       expect(result[:flagged].any? { |f| f[:pattern] == :dynamic_code_execution }).to be true
     end
 
+    it 'treats dynamic-code names in literal values, comments and declarations as data' do
+      code = <<~RUBY
+        # eval('1') is documented, not invoked.
+        module Operation
+          EXAMPLE = <<~TEXT
+            class_eval('1')
+          TEXT
+          def self.eval(value:)
+            value
+          end
+          def self.call(op:)
+            case op
+            when 'eval' then :instance_exec
+            when "module_eval" then %w[class_eval instance_eval]
+            end
+          end
+        end
+      RUBY
+
+      expect(evaluator.check(code: code)).to eq(passed: true, flagged: [])
+    end
+
+    it 'still rejects actual dynamic-code calls, including calls within interpolation' do
+      [
+        "value = 'eval'; eval('1')",
+        "Object.class_eval('1')",
+        "Object.module_eval('1')",
+        "Object.instance_eval('1')",
+        'Object.instance_exec { 1 }',
+        'message = "#{eval(\'1\')}"'
+      ].each do |code|
+        result = evaluator.check(code: code)
+        expect(result[:passed]).to be(false), code
+        expect(result[:flagged]).to include(include(pattern: :dynamic_code_execution, line: 1))
+      end
+    end
+
     it 'flags unsafe require' do
       code = 'require params[:gem_name]'
       result = evaluator.check(code: code)
