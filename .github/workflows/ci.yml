@@ -15,8 +15,8 @@ jobs:
 
   native-isolation:
     name: Native isolation (Ruby ${{ matrix.ruby }})
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+    runs-on: macos-15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -5,7 +5,7 @@
 ### Fixed
 - Honor exact pinned review routes for providers other than vLLM instead of rejecting an independently enrolled trial before dispatch.
 - Require textual provider, instance and model pins; preserve the one-attempt output budget, exact-model requirement and refusal to replace an incomplete pin with a fallback.
-- Pin native isolation CI to macOS 15 Intel runners to avoid ARM64 hosted-runner acquisition failures while preserving both Ruby versions and the full native suite.
+- Pin native isolation CI to explicit macOS 15 runners and extend the job timeout to 30 minutes, absorbing transient ARM64 hosted-runner queue delays that cancelled jobs at the previous 15-minute ceiling.
 
 ## [0.3.47] - 2026-12-28
 
