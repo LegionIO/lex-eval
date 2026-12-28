@@ -14,6 +14,16 @@ module Legion
           class TechnicalEvent
             include Legion::Logging::Helper
 
+            # Match the collector's path policy without requiring GitHub to be
+            # loaded when re-deriving a stored grade.
+            SENSITIVE_PATH = %r{(?:\A|[._/-])(?:env|git|ssh|netrc|npmrc|pypirc|id_rsa|id_ed25519|credentials?|secrets?|
+                              passwords?|tokens?|api[_-]?keys?|private[_-]?keys?|pem|p12|pfx|key)(?:[._/-]|\z)|
+                              gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16}}ix
+            SELF_WORK_PATH = %r{(?<![a-z0-9])(?:gaia|agentic|mind[-_]?growth|synapse|coldstart|lex[-_](?:tick|extinction|mesh|privatecore)|
+                              technical[-_]?(?:events|canary)|auto[-_]?generated|bot[-_]?generated)(?![a-z0-9])|
+                              \A(?:trial|canary|autofix)(?:\z|[-_/])}ix
+            private_constant :SENSITIVE_PATH, :SELF_WORK_PATH
+
             def evaluate(repository:, events:, title_bytes:, **)
               return unless repository.is_a?(String) && repository.match?(%r{\A[\w.-]+/[\w.-]+\z})
               return unless events.is_a?(Array) && events.size == 1 && events.first.is_a?(Hash)
@@ -28,8 +38,12 @@ module Legion
               fields.merge!(Legion::Extensions::Eval::Canary::Helpers::TechnicalHistory.new.details(event: event))
               # Preserve the exact shape of receipts created before provenance was recorded.
               fields[:origin_status] = event[:origin_status] == 'screened' ? 'screened' : 'unverified' if event.key?(:origin_status)
+              measurement = measure(event: event)
+              if measurement[:verified] && fields[:origin_status] == 'screened' && valid_changed_paths?(paths: event[:changed_paths])
+                fields[:changed_paths] = event[:changed_paths]
+              end
               fields.merge(case_id: event[:source_id], candidate_id: event[:revision], evidence_id: event[:event_id],
-                           title: label, closes: event.fetch(:closes, [])).merge(measure(event: event))
+                           title: label, closes: event.fetch(:closes, [])).merge(measurement)
             end
 
             private
@@ -62,6 +76,31 @@ module Legion
                 event[:url] == "https://github.com/#{repository}/pull/#{event[:number]}" && event[:revision].match?(/\A[0-9a-f]{40}\z/) &&
                 event[:closes].is_a?(Array) && event[:closes].size <= 100 && event[:closes].uniq.size == event[:closes].size &&
                 event[:closes].all? { |number| number.is_a?(Integer) && number.positive? }
+            end
+
+            # The collector emits only complete, sorted lists. Never normalize
+            # a partial or malformed list into a different piece of evidence.
+            def valid_changed_paths?(paths:)
+              return false unless paths.is_a?(Array) && paths.size.between?(1, 400)
+
+              bytes = 0
+              previous = ''
+              paths.each do |path|
+                return false unless safe_repository_path?(path: path) && path > previous
+
+                bytes += path.bytesize
+                return false if bytes > 16_384
+
+                previous = path
+              end
+              true
+            end
+
+            def safe_repository_path?(path:)
+              return false unless path.is_a?(String) && path.bytesize.between?(1, 256) && path.ascii_only?
+              return false unless path.match?(%r{\A[\w.-]+(?:/[\w.-]+)*\z}) && !path.match?(%r{(?:\A|/)\.{1,2}(?:/|\z)})
+
+              !path.match?(SENSITIVE_PATH) && !path.match?(SELF_WORK_PATH)
             end
 
             def measure(event:)

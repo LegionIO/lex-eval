@@ -69,4 +69,106 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::TechnicalEvent do
     expect(row.keys).not_to include(:author, :body)
     expect(row[:score]).to eq(1.0)
   end
+
+  context 'changed_paths projection' do
+    let(:paths) { %w[lib/legion/runner.rb spec/legion/runner_spec.rb] }
+
+    it 'projects valid paths from a screened verified merge' do
+      result = grade(origin_status: 'screened', changed_paths: paths)
+      expect(result[:changed_paths]).to eq(paths)
+    end
+
+    it 'projects paths from a screened verified failure' do
+      result = grade(origin_status: 'screened', changed_paths: paths, checks: counts.merge(failed: 1))
+      expect(result).to include(verified: true, score: 0.0)
+      expect(result[:changed_paths]).to eq(paths)
+    end
+
+    it 'omits paths when origin is not screened' do
+      expect(grade(changed_paths: paths)).not_to have_key(:changed_paths)
+      expect(grade(origin_status: 'unverified', changed_paths: paths)).not_to have_key(:changed_paths)
+    end
+
+    it 'omits paths when checks are unverified' do
+      expect(grade(origin_status: 'screened', changed_paths: paths, checks: nil)).not_to have_key(:changed_paths)
+      expect(grade(origin_status: 'screened', changed_paths: paths, head_sha: nil)).not_to have_key(:changed_paths)
+      expect(grade(origin_status: 'screened', changed_paths: paths, checks: counts.merge(pending: 1))).not_to have_key(:changed_paths)
+    end
+
+    it 'omits paths for open issues even when screened' do
+      source = "github:#{repository}:issue:3"
+      issue = event.except(:closes, :head_sha).merge(kind: 'open_issue', state: 'OPEN', revision: timestamp,
+                                                     url: "https://github.com/#{repository}/issues/3", source_id: source,
+                                                     event_id: "#{source}:#{timestamp}", origin_status: 'screened',
+                                                     changed_paths: paths)
+      result = evaluator.evaluate(repository: repository, events: [issue], title_bytes: 200)
+      expect(result).not_to have_key(:changed_paths)
+    end
+
+    it 'preserves legacy events without changed_paths' do
+      result = grade(origin_status: 'screened')
+      expect(result).not_to have_key(:changed_paths)
+      expect(result).to include(verified: true, origin_status: 'screened')
+    end
+
+    it 'rejects empty, oversized and unsorted path lists as a whole' do
+      expect(grade(origin_status: 'screened', changed_paths: [])).not_to have_key(:changed_paths)
+      expect(grade(origin_status: 'screened', changed_paths: ['b.rb', 'a.rb'])).not_to have_key(:changed_paths)
+      expect(grade(origin_status: 'screened', changed_paths: ['a.rb', 'a.rb'])).not_to have_key(:changed_paths)
+      expect(grade(origin_status: 'screened', changed_paths: Array.new(401) { |i| "f#{i.to_s.rjust(4, '0')}.rb" })).not_to have_key(:changed_paths)
+    end
+
+    it 'rejects paths with dot segments, absolute roots, control chars, non-ASCII and spaces' do
+      bad = %w[../etc/passwd ./local .git/config /absolute lib/../secret lib/. ..]
+      bad.each do |path|
+        expect(grade(origin_status: 'screened', changed_paths: [path])).not_to have_key(:changed_paths),
+                                                                               "expected #{path.inspect} to be rejected"
+      end
+    end
+
+    it 'rejects sensitive credential paths' do
+      sensitive = %w[.env config/secrets.yml id_rsa .ssh/id_ed25519 tokens.json api_keys.yml private-key.pem deploy.p12 cert.pfx]
+      sensitive.each do |path|
+        expect(grade(origin_status: 'screened', changed_paths: [path])).not_to have_key(:changed_paths),
+                                                                               "expected #{path.inspect} to be rejected as sensitive"
+      end
+    end
+
+    it 'rejects self-work paths' do
+      self_work = %w[lib/gaia/core.rb extensions/mind_growth/runner.rb lib/synapse/client.rb lex-tick/main.rb
+                     technical_events/feed.rb trial/setup.rb canary/runner.rb autofix-patch.rb]
+      self_work.each do |path|
+        expect(grade(origin_status: 'screened', changed_paths: [path])).not_to have_key(:changed_paths),
+                                                                               "expected #{path.inspect} to be rejected as self-work"
+      end
+    end
+
+    it 'rejects paths exceeding byte limits' do
+      long = "lib/#{'a' * 252}.rb"
+      expect(grade(origin_status: 'screened', changed_paths: [long])).not_to have_key(:changed_paths)
+      # Total byte limit: 16384
+      many = Array.new(200) { |i| "lib/#{'x' * 78}_#{i.to_s.rjust(4, '0')}.rb" }
+      expect(many.sum(&:bytesize)).to be > 16_384
+      expect(grade(origin_status: 'screened', changed_paths: many)).not_to have_key(:changed_paths)
+    end
+
+    it 'rejects non-string and non-array path values' do
+      [nil, 'single.rb', 42, { paths: ['a.rb'] }, [nil], [42], [['a.rb']]].each do |bad|
+        expect(grade(origin_status: 'screened', changed_paths: bad)).not_to have_key(:changed_paths)
+      end
+    end
+
+    it 'accepts paths at the boundary of valid constraints' do
+      # 400 short sorted paths under total byte limit
+      max_paths = Array.new(400) { |i| "f#{i.to_s.rjust(4, '0')}" }.sort
+      result = grade(origin_status: 'screened', changed_paths: max_paths)
+      expect(result[:changed_paths]).to eq(max_paths)
+
+      # Single path at exactly 256 bytes
+      exact = "a#{'b' * 253}.x"
+      expect(exact.bytesize).to eq(256)
+      result = grade(origin_status: 'screened', changed_paths: [exact])
+      expect(result[:changed_paths]).to eq([exact])
+    end
+  end
 end

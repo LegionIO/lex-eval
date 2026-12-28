@@ -59,7 +59,11 @@ module Legion
                 status = origin_status(tenant_id: tenant_id, **row)
                 next if independent_only && status != 'screened'
 
-                row[:grade].merge(origin_status: status)
+                finding = row[:grade].merge(origin_status: status)
+                # Paths describe a screened source. Strip them on any downgrade
+                # so an unverified origin cannot carry scope metadata.
+                finding.delete(:changed_paths) if status != 'screened'
+                finding
               end
               { success: true, findings: results.first([limit, @policy[:history_limit]].min) }
             end

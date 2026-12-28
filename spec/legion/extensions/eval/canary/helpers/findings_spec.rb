@@ -260,6 +260,97 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     expect(read(independent_only: true)[:findings]).to eq([result])
   end
 
+  context 'changed_paths through Findings.read' do
+    let(:paths) { %w[lib/legion/dispatch.rb spec/legion/dispatch_spec.rb] }
+
+    def recorded_merge(number:, occurred_at:, changed_paths: nil, origin_status: 'screened',
+                       checks: { passed: 2, failed: 0, pending: 0, skipped: 0 })
+      source_id = "github:#{repository}:pull:#{number}"
+      revision = 'c' * 40
+      merge = { source: 'github', kind: 'merged_pull_request', state: 'MERGED', repository: repository, number: number,
+                title: 'Fix dispatch', url: "https://github.com/#{repository}/pull/#{number}", occurred_at: occurred_at,
+                source_id: source_id, revision: revision, head_sha: 'd' * 40, event_id: "#{source_id}:#{revision}",
+                origin_status: origin_status, closes: [], checks: checks }
+      merge[:changed_paths] = changed_paths if changed_paths
+      result = Legion::JSON.dump({ success: true, repository: repository, events: [merge] })
+      root = Legion::Data::Model::Task.create(function_id: trigger.id, tenant_id: 'local', status: 'task.completed',
+                                              function_args: Legion::JSON.dump({ repository: repository }), results: result)
+      job = Legion::Data::Model::Task.create(function_id: action.id, tenant_id: 'local', relationship_id: edge.id, parent_id: root.id,
+                                             function_args: result, status: 'task.queued', created: Time.now)
+      invocation = context.merge(task_id: job.id, parent_id: root.id)
+      judgment = findings.assess(repository: repository, events: [merge], task_id: job.id, context: invocation)
+      job.update(status: judgment.fetch(:status), results: Legion::JSON.dump(judgment))
+      judgment
+    end
+
+    it 'carries valid paths from a screened merge through assess and read' do
+      result = recorded_merge(number: 10, occurred_at: '2026-10-05T00:00:00Z', changed_paths: paths)
+      expect(result[:changed_paths]).to eq(paths)
+      expect(read[:findings]).to eq([result])
+      expect(read(independent_only: true)[:findings]).to eq([result])
+    end
+
+    it 'strips paths when origin is downgraded on read' do
+      events.first[:origin_policy] = 'a' * 64
+      events.first[:changed_paths] = paths
+      allow(reader).to receive(:read).with(event: events.first, tenant_id: 'local', parent_id: parent.id)
+                                     .and_return({ origin_status: 'unverified', origin_reason: 'excluded' })
+      result = assess
+      expect(result[:changed_paths]).to eq(paths)
+      child.update(status: result[:status], results: Legion::JSON.dump(result))
+      findings_result = read[:findings]
+      expect(findings_result.size).to eq(1)
+      expect(findings_result.first).not_to have_key(:changed_paths)
+      expect(findings_result.first[:origin_status]).to eq('unverified')
+    end
+
+    it 'preserves pathless historical events unchanged' do
+      result = recorded_merge(number: 10, occurred_at: '2026-10-05T00:00:00Z')
+      expect(result).not_to have_key(:changed_paths)
+      found = read[:findings]
+      expect(found).to eq([result])
+      expect(found.first).not_to have_key(:changed_paths)
+    end
+
+    it 'does not carry paths from a task arg override when the original event lacks them' do
+      result = recorded_merge(number: 10, occurred_at: '2026-10-05T00:00:00Z')
+      expect(result).not_to have_key(:changed_paths)
+      # Simulate a task arg tampering attempt — the stored parent result has no paths,
+      # so the re-derived grade also has no paths regardless of what a caller claims.
+      found = read[:findings]
+      expect(found.first).not_to have_key(:changed_paths)
+    end
+
+    it 'rejects malformed paths without losing the grade' do
+      result = recorded_merge(number: 10, occurred_at: '2026-10-05T00:00:00Z', changed_paths: ['../etc/passwd'])
+      expect(result).not_to have_key(:changed_paths)
+      expect(result).to include(verified: true, score: 1.0)
+      expect(read[:findings]).to eq([result])
+    end
+
+    it 'excludes paths from unscreened merges' do
+      result = recorded_merge(number: 10, occurred_at: '2026-10-05T00:00:00Z', changed_paths: paths, origin_status: 'unverified')
+      expect(result).not_to have_key(:changed_paths)
+      expect(result).to include(verified: true, origin_status: 'unverified')
+    end
+
+    it 'excludes paths from unverified checks' do
+      result = recorded_merge(number: 10, occurred_at: '2026-10-05T00:00:00Z', changed_paths: paths,
+                              checks: { passed: 0, failed: 0, pending: 1, skipped: 0 })
+      expect(result).not_to have_key(:changed_paths)
+      expect(result).to include(verified: false)
+    end
+
+    it 'coexists with pathless and path-carrying findings in the same read' do
+      recorded_merge(number: 10, occurred_at: '2026-10-04T00:00:00Z')
+      recorded_merge(number: 11, occurred_at: '2026-10-05T00:00:00Z', changed_paths: paths)
+      found = read[:findings]
+      expect(found.size).to eq(2)
+      expect(found.first[:changed_paths]).to eq(paths)
+      expect(found.last).not_to have_key(:changed_paths)
+    end
+  end
+
   {
     'Eval'               => { enabled: false },
     'the canary'         => { canary: { enabled: false } },

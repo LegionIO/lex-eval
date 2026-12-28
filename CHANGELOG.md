@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.46] - 2026-12-27
+
+### Added
+- Preserve complete screened change paths through technical evaluation and findings. Keep legacy receipts unchanged and remove path authority when source provenance cannot be re-established.
+
 ## [0.3.45] - 2026-12-27
 
 ### Added
