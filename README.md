@@ -74,7 +74,10 @@ Each reserved first answer receives one actual native evaluation with the pinned
 suite. Exact delivery replay returns its sealed vector; replacements and retries
 cannot overwrite a failed or unknown first answer. Scoring waits for all immutable
 vectors and counts fully passing cases. Pending, missing or inconsistent native
-evidence remains unassessed. Public scores omit source and origin identities.
+evidence remains unassessed. Failed examples without proven expectation-failure
+provenance remain unassessed; infrastructure exceptions and unavailable
+verification cannot score as behavioral losses. Public scores omit source and
+origin identities.
 Only after score persistence can the reveal be checked against its original
 commitment and private execution records. A win requires strict superiority over
 every comparator and no lost prior positive. Equal totals or equivalent

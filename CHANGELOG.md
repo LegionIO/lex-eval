@@ -1,3 +1,8 @@
+## [0.3.50] - 2026-12-28
+
+### Fixed
+- Classify failed native examples by exception provenance: only proven expectation failures (`RSpec::Expectations::ExpectationNotMetError`) produce assessed behavioral results. Non-expectation exceptions (infrastructure errors, unavailable isolation, missing verification data) yield unassessed vectors rather than scored losses. Legacy all-passing evidence without the provenance key remains valid; legacy failed evidence without provenance is conservatively unassessed.
+
 # Changelog
 
 ## [0.3.49] - 2026-12-28

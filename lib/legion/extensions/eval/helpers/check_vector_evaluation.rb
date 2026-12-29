@@ -142,8 +142,17 @@ module Legion
             return unless ids.uniq.size == rows.size && ids.sort == mapping.map { |row| row[:opaque_example_id] }.sort
             return unless rows.count { |row| row[:status] == 'passed' } == evidence[:counts][:passed] &&
                           rows.count { |row| row[:status] == 'failed' } == evidence[:counts][:failures]
+            return unless expectation_failures?(evidence: evidence, rows: rows)
 
             rows.to_h { |row| [row[:id], row[:status]] }
+          end
+
+          def expectation_failures?(evidence:, rows:)
+            failed = rows.filter_map { |row| row[:id] if row[:status] == 'failed' }
+            return failed.empty? unless evidence.key?(:expectation_failures)
+
+            proven = evidence[:expectation_failures]
+            proven.is_a?(Array) && proven.all? { |id| checksum?(id) } && proven.uniq.size == proven.size && proven.sort == failed.sort
           end
 
           def valid_native_row?(row:)

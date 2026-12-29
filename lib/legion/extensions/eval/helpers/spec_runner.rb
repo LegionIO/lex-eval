@@ -159,8 +159,13 @@ module Legion
             examples = rows.map do |row|
               { id: Digest::SHA256.hexdigest(json_dump([digests[:spec_sha256], row[:id]])), status: row[:status] }
             end
+            expectation_failures = rows.each_with_index.filter_map do |row, index|
+              exception = row[:exception]
+              examples[index][:id] if row[:status] == 'failed' && exception.is_a?(Hash) &&
+                                      exception[:class] == 'RSpec::Expectations::ExpectationNotMetError'
+            end
             evidence = digests.merge(pid: status.pid, exit_code: status.exitstatus, report_sha256: Digest::SHA256.hexdigest(bytes),
-                                     counts: counts, examples: examples)
+                                     counts: counts, examples: examples, expectation_failures: expectation_failures)
             evidence.merge(evidence_sha256: Digest::SHA256.hexdigest(json_dump(evidence)))
           end
 
