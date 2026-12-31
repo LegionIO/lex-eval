@@ -42,17 +42,26 @@ temporary files and a private HOME are not an OS sandbox for arbitrary code.
 This API does not change `review_generated`, create owner approval, publish a
 product, or establish the separate authenticated blind-comparison contract.
 
-An exact `review_models` pin contains `provider`, `instance`, `model`,
-`max_tokens` and `maximum_attempts: 1`. Eval forwards these constraints through
-Legion LLM, including for non-vLLM providers; incomplete pins and automatic model
-aliases fail closed rather than selecting another reviewer. The enrolling owner
-must qualify the native producer and check observed route metadata against its
-frozen trial policy; the published-core limitation below keeps unsupported trials
-held.
-Ordinary provider/model selections also retain their declared slots through Legion
-LLM. An unavailable reviewer remains a failed panel member; Eval does not replace
-it with another provider or an unconstrained request. CI uses published Exec 0.1.25
-or later for the existing execution operations.
+A controlled `review_models` pin contains `provider`, `instance`, `model`,
+`max_tokens` and `maximum_attempts: 1`. The current public review operation has no
+qualified native enforcement contract for that variant. It validates the request,
+then returns a failed review stage with `status: :unsupported` and
+`error: 'native_review_controls_unsupported'` before invoking specs or Legion LLM.
+Explicit requirements remain unsupported even when the optional LLM stage is disabled. Requested
+pins are never returned as observed enforcement.
+
+`AgenticReview.review_output` likewise refuses explicit `instance`,
+`maximum_attempts` or `include_metadata: true` requirements before checking the
+service or dispatching inference. Escalation and experiment entry points preserve
+that refusal without an alternate review, comparison or escalation action. No
+version guess, operator switch or requested option waives the unsupported result.
+
+Ordinary provider/model reviews and unpinned structured grades remain available
+through Legion LLM. An unavailable reviewer remains a failed panel member; Eval
+does not replace it with another provider or an unconstrained request. Only declared review fields and metadata actually returned by the producer are
+returned; model-generated routing, control or receipt claims are discarded.
+Producer metadata alone does not establish a restricted-attempt guarantee. CI uses published Exec 0.1.25 or later for the
+existing execution operations.
 
 
 ## Native blind check comparisons
@@ -672,9 +681,11 @@ Pinned review qualification also depends on the actual Legion LLM contract.
 Published core LLM 0.16.41 forwards structured helper options, but its request
 normalizer does not enforce the instance/maximum-attempt pins and its structured
 result omits serving metadata. Its ordinary `valid`/`data` grades remain usable;
-it does not qualify a pinned one-attempt trial. Keep that operation held until
-its native producer contract is published, loaded and independently verified.
-No version constant or requested option establishes observed enforcement.
+it does not qualify a pinned one-attempt trial. The current public operation
+refuses those controlled requests before inference. Supporting them requires a
+qualified native enforcement and evidence contract at the producer and consumer.
+Existing stored grades and receipts are preserved as historical evidence; this
+change neither regrades them nor turns requested controls into execution proof.
 
 ## Development
 

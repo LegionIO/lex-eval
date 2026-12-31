@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.52] - 2026-12-31
+
+### Fixed
+- Refuse review requests requiring instance pins, restricted attempts or serving metadata before any inference when the operation has no qualified native enforcement contract. Never echo requested controls as observed enforcement or accept a passing grade in their place.
+- Preserve ordinary structured grading and forward review controls through escalation and experiment entry points so wrappers cannot discard a required restriction. Unsupported requests remain unsupported without an alternate review; stored schema-1 receipts and decisions remain unchanged.
+
 ## [0.3.51] - 2026-12-31
 
 ### Fixed

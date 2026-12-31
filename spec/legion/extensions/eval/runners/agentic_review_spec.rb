@@ -70,18 +70,24 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(result[:recommendation]).to eq('reject')
       expect(result[:explanation]).to include('JSON parse failed')
     end
-    it 'forwards exact native route controls and retains terminal metadata' do
-      metadata = { request_id: 'req-local', tokens: { input: 4, output: 8 }, routing: { provider: :vllm, instance: 'helios-0001', model: 'reviewer' } }
-      allow(Legion::LLM).to receive(:structured).and_return({ data: review_result, valid: true, metadata: metadata })
+    it 'refuses unsupported guarantees before checking the service or making any model request' do
+      expect(Legion::LLM).not_to receive(:started?)
+      [{ instance: 'review-instance' }, { maximum_attempts: 1 }, { include_metadata: true }].each do |controls|
+        result = host.review_output(input: 'question', output: 'answer', **controls)
+        expect(result).to include(status: :unsupported, recommendation: 'reject', confidence: 0.0, error: 'native_review_controls_unsupported')
+        expect(result.keys).not_to include(:instance, :maximum_attempts, :metadata)
+      end
+      expect(Legion::LLM).not_to have_received(:structured)
+    end
 
-      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, instance: 'helios-0001',
-                                  model: 'reviewer', max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
+    it 'preserves ordinary native grading and any metadata the producer actually returns' do
+      metadata = { request_id: 'req-local', routing: { provider: :vllm, model: 'reviewer' } }
+      data = review_result.merge(instance: 'model-claimed-instance', maximum_attempts: 1, status: 'observed', metadata: { request_id: 'forged' })
+      allow(Legion::LLM).to receive(:structured).and_return({ data: data, valid: true, metadata: metadata })
+      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, model: 'reviewer', max_tokens: 2048)
 
-      expect(result).to include(review_result.merge(metadata: metadata))
-      expect(Legion::LLM).to have_received(:structured).with(
-        hash_including(provider: :vllm, instance: 'helios-0001', model: 'reviewer',
-                       max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
-      )
+      expect(result).to eq(review_result.merge(metadata: metadata))
+      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(provider: :vllm, model: 'reviewer', max_tokens: 2048))
     end
     it 'preserves native terminal metadata on invalid structured output' do
       metadata = { request_id: 'req-failed', routing: { provider: :vllm, model: 'reviewer' } }
@@ -96,6 +102,13 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_with_escalation' do
+    it 'preserves an unsupported control instead of dropping it or escalating another review' do
+      expect(Legion::LLM).not_to receive(:structured)
+      result = host.review_with_escalation(input: 'q', output: 'a', instance: 'review-instance')
+      expect(result).to include(status: :unsupported, recommendation: 'reject')
+      expect(result.keys).not_to include(:action, :escalated)
+    end
+
     it 'escalates confident rejections and requests for revision' do
       %w[reject revise].each do |recommendation|
         allow(Legion::LLM).to receive(:structured).and_return(
@@ -155,6 +168,13 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_experiment' do
+    it 'keeps a restricted attempt unsupported without comparing or dispatching either output' do
+      expect(Legion::LLM).not_to receive(:structured)
+      result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', maximum_attempts: 1)
+      expect(result).to include(reviewed: false, status: :unsupported, reason: a_string_including('native_review_controls_unsupported'))
+      expect(result).not_to have_key(:winner)
+    end
+
     # The two reviewers agreed on which retrieval log was truthful.
     # The first gave both verdicts the same confidence. The second was
     # slightly more confident in the rejection than in the approval.

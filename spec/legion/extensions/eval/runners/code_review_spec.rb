@@ -357,27 +357,51 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           end
         end
 
-        it 'dispatches the exact route with one attempt and the bounded output budget' do
-          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [pinned_route])
+        it 'refuses controlled routes before dispatch and never echoes requested enforcement' do
+          [pinned_route, pinned_route.merge(provider: :ollama, instance: 'separate-trial')].each do |route|
+            result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [route])
 
-          expect(result.dig(:stages, :llm_review)).to include(
-            passed: true, provider: :vllm, instance: 'helios-0001', model: 'reviewer',
-            max_tokens: 2048, maximum_attempts: 1, metadata: hash_including(request_id: 'req-local')
-          )
-          expect(Legion::LLM).to have_received(:structured).once.with(
-            hash_including(provider: :vllm, instance: 'helios-0001', model: 'reviewer',
-                           max_tokens: 2048, maximum_attempts: 1, include_metadata: true)
-          )
+            expect(result).to include(passed: false, verdict: 'reject')
+            stage = result.dig(:stages, :llm_review)
+            expect(stage).to include(passed: false, status: :unsupported, error: 'native_review_controls_unsupported')
+            expect(stage.keys).not_to include(:instance, :maximum_attempts, :max_tokens, :metadata)
+          end
+          expect(Legion::LLM).not_to have_received(:structured)
         end
 
-        it 'dispatches an independently pinned second provider without selecting a fallback' do
-          alternate = pinned_route.merge(provider: :ollama, instance: 'separate-trial')
-          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [alternate])
+        it 'refuses explicit controls before specs even when the LLM stage is disabled' do
+          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
+            { llm_review: false, run_specs: true }
+          )
+          expect(described_class).not_to receive(:run_specs)
+          requests = [{ review_models: [pinned_route] }, { instance: 'review-instance' }, { maximum_attempts: 1 }, { include_metadata: true }]
+          requests.each do |controls|
+            result = described_class.review_generated(code: 'puts 1', spec_code: 'RSpec.describe("example") {}', context: {}, **controls)
+            expect(result).to include(passed: false, verdict: 'reject')
+            expect(result.dig(:stages, :llm_review, :status)).to eq(:unsupported)
+            expect(result.keys).not_to include(:instance, :maximum_attempts, :include_metadata)
+          end
+          expect(Legion::LLM).not_to have_received(:structured)
+        end
+
+        it 'also refuses a controlled route supplied by existing validation settings' do
+          allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
+            { llm_review: true, syntax_check: false, review_models: [pinned_route] }
+          )
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {})
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(result.dig(:stages, :llm_review, :status)).to eq(:unsupported)
+          expect(Legion::LLM).not_to have_received(:structured)
+        end
+
+        it 'preserves ordinary provider and model grading without requiring unsupported evidence' do
+          route = pinned_route.slice(:provider, :model)
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [route])
 
           expect(result).to include(passed: true, verdict: 'approve')
-          expect(Legion::LLM).to have_received(:structured).once.with(
-            hash_including(**alternate, include_metadata: true)
-          )
+          expect(result.dig(:stages, :llm_review)).not_to have_key(:instance)
+          expect(Legion::LLM).to have_received(:structured).once.with(hash_including(**route))
         end
 
         it 'refuses non-text route identifiers without dispatch' do
@@ -403,7 +427,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
                                                     review_k: 3, review_models: [pinned_route])
 
           expect(result).to include(passed: false, verdict: 'reject')
-          expect(result.dig(:stages, :llm_review, :error)).to include('multi-review panel')
+          expect(result.dig(:stages, :llm_review, :status)).to eq(:unsupported)
           expect(Legion::LLM).not_to have_received(:structured)
         end
 

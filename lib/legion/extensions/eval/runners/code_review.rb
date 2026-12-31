@@ -24,6 +24,12 @@ module Legion
             validation = Legion::Settings.dig(:codegen, :self_generate, :validation)
             stages = {}
             issues = []
+            if (stage = review_control_failure(review_models: review_models, validation: validation, extra: extra))
+              stages[:llm_review] = stage
+              return build_result(passed: false, verdict: 'reject', stages: stages, issues: stage[:issues], confidence: 0.0,
+                                  code: code, spec_code: spec_code, extra: extra.except(:instance, :maximum_attempts, :include_metadata))
+            end
+
             unless valid_source?(code: code, spec_code: spec_code)
               return build_result(passed: false, verdict: 'reject', stages: stages, issues: ['invalid code or spec body'],
                                   confidence: 0.0, code: code, spec_code: spec_code, extra: extra)
@@ -67,8 +73,7 @@ module Legion
             # Stage 4: LLM review (optional)
             if validation && validation[:llm_review]
               review_context = measured_review_context(context: context, stages: stages)
-              stages[:llm_review] = review_panel(code: code, context: review_context, count: review_k.nil? ? validation[:review_k] : review_k,
-                                                 models: review_models.nil? ? validation[:review_models] : review_models)
+              stages[:llm_review] = review_panel(code: code, context: review_context, count: review_k, models: review_models, validation: validation)
               issues.concat(stages[:llm_review][:issues])
             end
 
@@ -99,6 +104,18 @@ module Legion
           end
 
           private
+
+          def review_control_failure(review_models:, validation:, extra:)
+            models = review_models
+            models = validation[:review_models] if models.nil? && validation && validation[:llm_review]
+            route, route_error = pinned_review_route(models: models)
+            controlled = route || !extra[:instance].nil? || !extra[:maximum_attempts].nil? || ![nil, false].include?(extra[:include_metadata])
+            return unless route_error || controlled
+
+            stage = unavailable_review(reason: route_error || 'native_review_controls_unsupported')
+            stage[:status] = :unsupported if controlled
+            stage
+          end
 
           def review_project_file(code:, context:, runner:)
             perform_code_review(code: code, spec_code: nil, context: context, review_k: nil, review_models: nil,
@@ -136,7 +153,9 @@ module Legion
             confidence >= Legion::Extensions::Eval.settings[:review][:minimum_confidence] ? 'approve' : 'revise'
           end
 
-          def review_panel(code:, context:, count:, models:)
+          def review_panel(code:, context:, count:, models:, validation:)
+            count = validation[:review_k] if count.nil?
+            models = validation[:review_models] if models.nil?
             unless count.nil? || (count.is_a?(Integer) && count.positive?)
               return { passed: false, recommendation: 'reject', confidence: 0.0, issues: ['review_k must be a positive integer'] }
             end
@@ -281,20 +300,19 @@ module Legion
 
           def llm_review(code, context, model_spec: nil)
             normalized = model_spec&.transform_keys { |key| key.respond_to?(:to_sym) ? key.to_sym : key }
-            route = normalized&.slice(:instance, :max_tokens, :maximum_attempts) || {}
             if normalized && pinned_route_spec?(normalized)
               _route, route_error = pinned_review_route(models: [normalized])
               return unavailable_review(reason: route_error) if route_error
+
+              return unavailable_review(reason: 'native_review_controls_unsupported').merge(status: :unsupported)
             end
 
             result = Legion::Extensions::Eval::Runners::AgenticReview.review_output(
-              input:            context,
-              output:           code,
-              review_prompt:    'Review this generated Ruby code for correctness, safety, and Legion conventions.',
-              model:            normalized&.dig(:model),
-              provider:         normalized&.dig(:provider),
-              include_metadata: true,
-              **route
+              input:         context,
+              output:        code,
+              review_prompt: 'Review this generated Ruby code for correctness, safety, and Legion conventions.',
+              model:         normalized&.dig(:model),
+              provider:      normalized&.dig(:provider)
             )
 
             threshold = Legion::Extensions::Eval.settings[:review][:minimum_confidence]
@@ -310,7 +328,7 @@ module Legion
               provider:       normalized&.dig(:provider),
               model:          normalized&.dig(:model)
             }
-            review.merge!(route, result.slice(:error, :metadata))
+            review.merge!(result.slice(:error, :metadata, :status))
           end
 
           def assess_quality(stages:, issues:, required:, threshold:)
