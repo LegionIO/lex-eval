@@ -4,19 +4,19 @@ require 'legion/logging'
 require 'legion/settings/helper'
 require 'legion/extensions/eval/helpers/project_snapshot'
 require 'legion/extensions/eval/helpers/project_spec_runner'
-require 'legion/extensions/eval/runners/code_review'
+require 'legion/extensions/eval/helpers/code_review'
 
 module Legion
   module Extensions
     module Eval
       module Helpers
         # Operation-approved, first-party projects only. This is not a code sandbox.
-        class ProjectReview
+        class ProjectReview < Legion::Extensions::Eval::Helpers::CodeReview
           include Legion::Logging::Helper
           include Legion::Settings::Helper
-          include Legion::Extensions::Eval::Runners::CodeReview
 
           def initialize(roots:, **)
+            super()
             @roots = roots
           end
 
@@ -56,8 +56,6 @@ module Legion
             rejected(reason: :invalid_project, error: e.message)
           end
 
-          private
-
           def local_exec?
             # Exposure settings do not authorize or prohibit this local operation.
             defined?(Legion::Extensions::Exec::Runners::Bundler) &&
@@ -78,7 +76,7 @@ module Legion
             @snapshot.current? && @snapshot.staged_current?(directory: @directory)
           end
 
-          def review_sources(context:)
+          def review_sources(context:, **)
             @snapshot.sources.each do |path, code|
               runner = Legion::Extensions::Eval::Helpers::ProjectSpecRunner.new(
                 snapshot: @snapshot, directory: @directory, target: path, verification: @verification
@@ -98,18 +96,18 @@ module Legion
             result(success: true, verdict: 'approve')
           end
 
-          def result(success:, verdict:, reason: nil)
+          def result(success:, verdict:, reason: nil, **)
             { success: success, verdict: verdict, reason: reason,
               files_sha256: @snapshot.files_sha256, project_sha256: @snapshot.project_sha256,
               spec_sha256: @snapshot.spec_sha256, input_pins: @snapshot.input_pins,
               reviews: @reviews, verification: @verification }.compact
           end
 
-          def rejected(reason:, error: nil)
+          def rejected(reason:, error: nil, **)
             { success: false, verdict: 'reject', reason: reason, error: error }.compact
           end
 
-          def immutable(value:)
+          def immutable(value:, **)
             case value
             when Hash then value.transform_values { |item| immutable(value: item) }.freeze
             when Array then value.map { |item| immutable(value: item) }.freeze

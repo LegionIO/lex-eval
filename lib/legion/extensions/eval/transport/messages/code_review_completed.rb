@@ -6,7 +6,7 @@ module Legion
       module Transport
         module Messages
           class CodeReviewCompleted < Legion::Transport::Message
-            def initialize(result:, generation_id:)
+            def initialize(result:, generation_id:, **)
               super()
               @result = result
               @generation_id = generation_id

@@ -201,11 +201,21 @@ also fails the row with `reason: :unverified_checks`.
 
 ## Annotation Queues
 
-Human-in-the-loop annotation for labeling LLM outputs:
+Human-in-the-loop annotation uses genuine named Data models in the explicitly
+selected native Local SQLite store. Loading Eval does not select a store or
+register its annotation migration. Select the original file and check the
+actual current path before enabling this schema; `Local.setup` keeps an already
+connected store. Eval never shuts down or retargets another owner's store.
 
 ```ruby
-client = Legion::Extensions::Eval::Client.new(db: Sequel.sqlite)
-Legion::Extensions::Eval::Helpers::AnnotationSchema.create_tables(client.instance_variable_get(:@db))
+require 'legion/data/local'
+
+annotation_database = '/absolute/path/to/original-annotations.sqlite3'
+Legion::Data::Local.setup(database: annotation_database)
+raise 'A different Local store is active' unless Legion::Data::Local.db_path == annotation_database
+
+Legion::Extensions::Eval::Helpers::AnnotationSchema.create_tables
+client = Legion::Extensions::Eval::Client.new
 
 client.create_queue(name: 'review', description: 'Manual review queue')
 client.enqueue_items(queue_name: 'review', items: [{ input: 'q', output: 'a' }])
@@ -214,6 +224,21 @@ client.complete_annotation(item_id: 1, label_score: 0.9, label_category: 'correc
 client.queue_stats(queue_name: 'review')
 client.export_to_dataset(queue_name: 'review')
 ```
+
+`Client.new(db: ...)` and `AnnotationSchema.create_tables(database_object)` now
+raise an explicit migration error. Existing table names, fields and row IDs are
+retained when the original SQLite file is selected. The named-model API requires
+Data's current-store `Model::Local.on` support; an unavailable operation is not
+replaced with a different database. Other adapters and simultaneous independent
+stores need their owner's migration plan before changing an installed client.
+
+Each client keeps its originally selected file. A different active store refuses
+the operation. Assignment conditionally claims only still-pending original rows.
+Batches do not use transactions: a returned `incomplete: true` retains already
+written records and reports acknowledged IDs. On an uncertain write, `enqueued`
+is unknown and `confirmed_enqueued` counts only acknowledged records. Inspect
+that original store before deciding what remains; Eval never retries or rolls
+back the batch automatically.
 
 ## Agentic Review
 
@@ -386,6 +411,25 @@ The reference host's submodule loader does not consult `data_required?` or
 HTTP route is `POST /api/extensions/eval_canary/runners/technical/evaluate_change`;
 there is no MCP tool. The other Eval runners retain their existing local policy.
 The component defaults to disabled.
+
+The same destination can receive an existing ordinary `chain` relationship with
+the exact registered collector and Eval endpoints, an active non-null chain and
+`allow_new_chains: false`. Its tracked child must retain the canonical saved
+dispatch, original collector result, original invocation arguments and matching
+task, parent/master, tenant, chain and relationship identity. Caller arguments
+cannot replace this evidence. Eval preserves the specialized historical reader;
+it does not install, convert, activate or replay any relationship or pending job.
+
+Configured condition/mapping stages must preserve the original canonical
+container and rules while delivering the complete unchanged collector receipt
+as final arguments. A flat or conflicting snapshot, incompatible mapping or
+child still queued for a stage is refused. Required managed-binding metadata is
+not downgraded to ordinary work. These checks establish data assessment, not a
+managed-operation admission or broker publication receipt.
+
+Quiet collector polls omit the required `repository` argument. The workflow
+owner must preserve its declared eligibility condition before submitting an Eval
+child; neither Tasker nor Eval invents a technical feed filter from the edge name.
 
 The parent `extensions.eval.enabled` switch may be omitted. Setting it to
 `false` overrides the canary opt-in. Disabling either switch skips assessment

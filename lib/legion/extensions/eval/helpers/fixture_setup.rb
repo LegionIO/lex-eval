@@ -9,9 +9,7 @@ module Legion
         # Recognize narrowly scoped fixture operations from their syntax.
         # Unknown setup remains in the comparison, including any extra calls.
         module FixtureSetup
-          private
-
-          def inert_timer?(step:)
+          def inert_timer?(step:, **)
             return false unless allowance?(step: step, receiver: 'Concurrent::TimerTask') && !step.block
 
             matcher = argument(call: step)
@@ -21,7 +19,7 @@ module Legion
             timer_double?(timer: argument(call: matcher))
           end
 
-          def timer_double?(timer:)
+          def timer_double?(timer:, **)
             return false unless timer.is_a?(Prism::CallNode) && timer.name == :double && !timer.receiver && !timer.block
 
             methods = argument(call: timer)
@@ -32,7 +30,7 @@ module Legion
             end && methods.elements.map { |entry| entry.key.unescaped }.sort == %w[execute shutdown]
           end
 
-          def delegated_directory(capture:, step:)
+          def delegated_directory(capture:, step:, **)
             return unless capture.is_a?(Prism::LocalVariableWriteNode) && capture.value.slice == 'Legion::Settings.method(:dig)'
             return unless allowance?(step: step, receiver: 'Legion::Settings') && argument(call: step)&.slice == 'receive(:dig)'
             return unless step.block.is_a?(Prism::BlockNode) && step.block.body.is_a?(Prism::StatementsNode) && step.block.body.body.one?
@@ -43,7 +41,7 @@ module Legion
             directory_branch(node: step.block.body.body.first, parameter: name, original: capture.name)
           end
 
-          def directory_branch(node:, parameter:, original:)
+          def directory_branch(node:, parameter:, original:, **)
             return unless node.is_a?(Prism::IfNode) && node.subsequent.is_a?(Prism::ElseNode)
             return unless node.predicate.slice.gsub(/\s+/, '') == "#{parameter}==[:agents,:directory]"
 
@@ -59,11 +57,11 @@ module Legion
             end
           end
 
-          def statement(text:)
+          def statement(text:, **)
             Prism.parse(text).value.statements.body.first
           end
 
-          def allowance?(step:, receiver:)
+          def allowance?(step:, receiver:, **)
             return false unless step.is_a?(Prism::CallNode) && step.name == :to
 
             setup = step.receiver
@@ -71,7 +69,7 @@ module Legion
               argument(call: setup)&.slice == receiver
           end
 
-          def argument(call:)
+          def argument(call:, **)
             args = call.arguments&.arguments
             args.first if args&.one?
           end

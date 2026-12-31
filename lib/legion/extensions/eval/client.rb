@@ -15,7 +15,13 @@ module Legion
         include Legion::Extensions::Eval::Runners::CodeReview
 
         def initialize(db: nil, public_interface: nil, **opts)
-          @db = db
+          unless db.nil?
+            raise ArgumentError,
+                  'Select the original annotation database with Legion::Data::Local.setup(database: path), ' \
+                  'then call AnnotationSchema.create_tables; db: is no longer accepted'
+          end
+
+          @annotation_database = Legion::Data::Local.db_path.dup.freeze if Legion::Extensions::Eval::Helpers::AnnotationSchema.ready?
           @opts = opts
           # The normal caller supplies a specific execution operation, not a trust flag.
           runner = opts[:spec_runner]
@@ -44,6 +50,11 @@ module Legion
           Legion::Extensions::Eval::Canary::Helpers::Findings.new.read(
             tenant_id: tenant_id, since: since, limit: limit, independent_only: independent_only
           )
+        end
+
+        # Constructing a local evaluator is a client API, not a fleet job.
+        def build_evaluator(name, config = {})
+          Legion::Extensions::Eval::Helpers::EvaluatorFactory.new.build(name, config)
         end
 
         def compare_fixtures(before:, candidate:, reference:, **)
@@ -95,8 +106,6 @@ module Legion
             document: document, case_id: case_id, sources: sources, location: location, choices: choices, measurement_id: measurement_id
           )
         end
-
-        private
 
         def with_check_comparison
           require 'legion/extensions/eval/helpers/check_comparison'

@@ -6,7 +6,7 @@ module Legion
       module Transport
         module Messages
           class CodeReviewRequested < Legion::Transport::Message
-            QUEUE = Queues::CodeReview
+            QUEUE = Legion::Extensions::Eval::Transport::Queues::CodeReview
           end
         end
       end

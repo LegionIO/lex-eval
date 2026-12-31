@@ -18,11 +18,9 @@ module Legion
             @measurements = measurements
           end
 
-          private
-
           # Only a trusted local operator supplies these independent host
           # readings. They can explain an existing failure, never assign a grade.
-          def counterexample(files:, original:, checks:)
+          def counterexample(files:, original:, checks:, **)
             return unless @measurements.is_a?(Array) && @measurements.size == 2 && @measurements.all?(Hash)
             return unless checks.except(:isolated_settings).values.all?
 
@@ -42,7 +40,7 @@ module Legion
               source: 'trusted_host_control', evidence_id: "legionio:#{version}:#{failures.first}:v1" }
           end
 
-          def analyze(sources:)
+          def analyze(sources:, **)
             return unless sources.is_a?(Hash) && sources.any?
             return unless sources.all? do |path, source|
               valid_text?(text: path) && path.match?(%r{\Aspec/(?:[\w-]+/)*[\w-]+_spec\.rb\z}) && valid_text?(text: source)
@@ -60,7 +58,7 @@ module Legion
             nil
           end
 
-          def measure(files:, original:)
+          def measure(files:, original:, **)
             present = !files.nil? && !original.nil?
             scope = present && files.keys.sort == original.keys.sort
             syntax = scope && files.values.all?(&:syntax)
@@ -74,7 +72,7 @@ module Legion
             { passed: status == :passed, status: status, checks: checks, source_digests: scope ? files.transform_values(&:digest) : {} }
           end
 
-          def assessment_status(present:, files:, checks:)
+          def assessment_status(present:, files:, checks:, **)
             return :unassessed unless present
             return :unassessed if checks[:syntax] && files.values.any?(&:ambiguous?)
 

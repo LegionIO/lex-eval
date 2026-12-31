@@ -1,6 +1,7 @@
 inherit_gem:
   rubocop-legion: config/lex.yml
 
-# code_review.rb has many private helper methods that return non-hash values by design
-Legion/Extension/RunnerReturnHash:
-  Enabled: false
+# Native runners are public mixins as well as module receivers. module_function
+# would make their instance operations private and remove local HTTP routes.
+Style/ModuleFunction:
+  EnforcedStyle: extend_self

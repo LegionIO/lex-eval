@@ -27,6 +27,7 @@ module Legion
           end
 
           def freeze_plan(plan:, **)
+            log.debug 'operation=freeze_comparison status=received'
             @store.synchronize do
               previous = @store.read(name: 'plan.json')
               if previous
@@ -38,6 +39,7 @@ module Legion
           end
 
           def evaluate(plan_id:, arm_id:, case_id:, source:, execution_binding:, **)
+            log.debug 'operation=evaluate_comparison status=received'
             source = source.dup.freeze if source.is_a?(String)
             slot = { arm_id: arm_id, case_id: case_id }
             key = slot_key(slot: slot)
@@ -56,6 +58,7 @@ module Legion
           end
 
           def score(plan_id:, **)
+            log.debug 'operation=score_comparison status=received'
             @store.synchronize do
               load_plan!(plan_id: plan_id)
               return unassessed(reason: :blinding_violation) if @store.exists?(name: 'early-origin.json')
@@ -72,6 +75,7 @@ module Legion
           end
 
           def decide(plan_id:, reveal:, **)
+            log.debug 'operation=decide_comparison status=received'
             @store.synchronize do
               load_plan!(plan_id: plan_id)
               recorded = @store.read(name: 'decision.json')
@@ -97,9 +101,7 @@ module Legion
             end
           end
 
-          private
-
-          def score_payload(plan_id:, vectors:)
+          def score_payload(plan_id:, vectors:, **)
             scores = @definition[:arms].to_h { |arm| [arm, 0] }
             losses = @definition[:arms].to_h { |arm| [arm, []] }
             vectors.each do |record|
@@ -114,36 +116,36 @@ module Legion
               lost_prior_positives: losses, vector_ids: vectors.map { |record| record[:id] } }
           end
 
-          def prior_losses(vector:)
+          def prior_losses(vector:, **)
             before = case_definition(case_id: vector[:case_id])[:prior_positive_check_ids]
             vector[:checks].filter_map do |check|
               { case_id: vector[:case_id], check_id: check[:id] } if before.include?(check[:id]) && check[:status] != 'passed'
             end
           end
 
-          def load_plan!(plan_id:)
+          def load_plan!(plan_id:, **)
             @plan = @store.read(name: 'plan.json')
             @codec.reject!(reason: :unknown_plan) unless @plan && @plan[:id] == plan_id
             @definition = @plan[:payload][:definition]
             @codec.reject!(reason: :execution_reader_changed) unless @plan[:payload][:reader_identity] == @plan_helper.reader_identity
           end
 
-          def slot_key(slot:)
+          def slot_key(slot:, **)
             @codec.digest(value: slot)
           end
 
-          def case_definition(case_id:)
+          def case_definition(case_id:, **)
             @definition[:cases].find { |item| item[:case_id] == case_id }
           end
 
-          def replay(key:, input_digest:)
+          def replay(key:, input_digest:, **)
             attempt = @store.read(name: "attempt-#{key}.json")
             @codec.reject!(reason: :first_attempt_conflict) unless attempt[:payload][:input_digest] == input_digest
             vector = @store.read(name: "vector-#{key}.json")
             vector ? vector_result(record: vector) : unassessed(reason: :attempt_incomplete)
           end
 
-          def evaluate_first(slot:, key:, source:, reference:, input_digest:)
+          def evaluate_first(slot:, key:, source:, reference:, input_digest:, **)
             execution_payload = nil
             result = begin
               row = case_definition(case_id: slot[:case_id])
@@ -175,7 +177,7 @@ module Legion
             end
           end
 
-          def validate_observation!(proof:)
+          def validate_observation!(proof:, **)
             observed = Time.iso8601(proof[:observed_at].to_s)
             frozen = Time.iso8601(@plan[:payload][:frozen_at])
             job = proof[:job_ref]
@@ -188,34 +190,34 @@ module Legion
             @codec.reject!(reason: :invalid_native_observation)
           end
 
-          def seal_vector(slot:, key:, result:, execution_id: nil)
+          def seal_vector(slot:, key:, result:, execution_id: nil, **)
             payload = slot.merge(plan_id: @plan[:id], assessment_status: result[:assessment_status], checks: result[:checks],
                                  reason: result[:reason], execution_id: execution_id)
             vector_result(record: @store.write(name: "vector-#{key}.json", payload: payload))
           end
 
-          def vector_result(record:)
+          def vector_result(record:, **)
             payload = record[:payload]
             { status: payload[:assessment_status], reason: payload[:reason], vector_id: record[:id],
               plan_id: payload[:plan_id], arm_id: payload[:arm_id], case_id: payload[:case_id], checks: payload[:checks] }
           end
 
-          def plan_result(record:)
+          def plan_result(record:, **)
             { status: 'sealed', plan_id: record[:id], record_sha256: record[:record_sha256],
               frozen_at: record[:payload][:frozen_at] }
           end
 
-          def score_result(record:, terminal:)
+          def score_result(record:, terminal:, **)
             payload = record[:payload]
             { status: payload[:status], plan_id: payload[:plan_id], scores: payload[:scores].transform_keys(&:to_s),
               scorecard_id: record[:id], record_sha256: record[:record_sha256], terminal: terminal }
           end
 
-          def decision_result(record:, terminal:)
+          def decision_result(record:, terminal:, **)
             record[:payload].merge(decision_id: record[:id], record_sha256: record[:record_sha256], terminal: terminal)
           end
 
-          def validate_reveal!(reveal:)
+          def validate_reveal!(reveal:, **)
             @codec.reject!(reason: :origin_commitment_mismatch) unless @codec.digest(value: reveal) == @definition[:origin_commitment_sha256]
             subject = reveal[:subject_arm_id]
             others = reveal[:comparator_arm_ids]
@@ -227,7 +229,7 @@ module Legion
             @codec.reject!(reason: :invalid_origin_reveal) unless valid
           end
 
-          def validate_implementations!(reveal:)
+          def validate_implementations!(reveal:, **)
             digests = reveal[:implementation_digests].transform_keys(&:to_s)
             @definition[:order].each do |slot|
               execution = @store.read(name: "execution-#{slot_key(slot: slot)}.json")
@@ -236,7 +238,7 @@ module Legion
             end
           end
 
-          def decision_status(reveal:, scores:, prior_losses:)
+          def decision_status(reveal:, scores:, prior_losses:, **)
             digests = reveal[:implementation_digests].transform_keys(&:to_s)
             subject = reveal[:subject_arm_id]
             others = reveal[:comparator_arm_ids]
@@ -247,7 +249,7 @@ module Legion
             [{ 1 => 'win', 0 => 'tie', -1 => 'loss' }.fetch(comparison), nil]
           end
 
-          def unassessed(reason:)
+          def unassessed(reason:, **)
             { status: 'unassessed', reason: reason.to_s }
           end
         end

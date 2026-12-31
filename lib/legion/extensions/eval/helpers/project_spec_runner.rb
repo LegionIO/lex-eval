@@ -39,14 +39,12 @@ module Legion
               output: "#{counts[:examples]} examples, #{counts[:failures]} failures, #{counts[:pending]} pending", evidence: evidence }
           end
 
-          private
-
-          def completed?(result:)
+          def completed?(result:, **)
             result.is_a?(Hash) && result[:success] == true && result[:exit_code].is_a?(Integer) && result[:exit_code].zero? && result[:parsed].is_a?(Hash) &&
               !result[:error] && !result[:timeout] && !result[:truncated]
           end
 
-          def verified_suite?(suite:)
+          def verified_suite?(suite:, **)
             return false unless completed?(result: suite)
 
             counts = suite[:parsed]
@@ -55,14 +53,14 @@ module Legion
               pending.between?(0, examples - 1) && errors.is_a?(Integer) && errors.zero? && counts[:passed] == true
           end
 
-          def verified_lint?(lint:)
+          def verified_lint?(lint:, **)
             return false unless completed?(result: lint)
 
             counts = lint[:parsed]
             counts[:files].is_a?(Integer) && counts[:files].positive? && counts[:offenses].is_a?(Integer) && counts[:offenses].zero? && counts[:clean] == true
           end
 
-          def failure(reason:)
+          def failure(reason:, **)
             { passed: false, exit_code: -1, output: '', errors: reason }
           end
         end

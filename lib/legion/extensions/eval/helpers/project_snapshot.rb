@@ -66,9 +66,7 @@ module Legion
             @candidate.select { |name, _| name.start_with?('lib/') && name.end_with?('.rb') && name != except }
           end
 
-          private
-
-          def capture(directory:)
+          def capture(directory:, **)
             files = {}
             Dir.glob('**/*', File::FNM_DOTMATCH, base: directory).sort.each do |name|
               parts = name.split('/')
@@ -87,11 +85,11 @@ module Legion
             files.freeze
           end
 
-          def ignored?(parts:)
+          def ignored?(parts:, **)
             parts.any? { |part| IGNORED.include?(part) || part == '.' || part == '..' }
           end
 
-          def validate_entry!(stat:, parts:)
+          def validate_entry!(stat:, parts:, **)
             raise ArgumentError, 'project links and special files are not supported' if stat.symlink? || (!stat.file? && !stat.directory?)
             raise ArgumentError, 'private environment files are not verification inputs' if parts.any? { |part| part == '.env' || part.start_with?('.env.') }
             raise ArgumentError, 'project hard links are not supported' if stat.file? && stat.nlink != 1
@@ -102,7 +100,7 @@ module Legion
               @original.keys.any? { |name| name.start_with?('spec/') && name.end_with?('_spec.rb') }
           end
 
-          def replacements(sources:)
+          def replacements(sources:, **)
             raise ArgumentError, 'nonempty candidate sources are required' unless sources.is_a?(Hash) && !sources.empty?
 
             sources.each_with_object({}) do |(name, bytes), result|
@@ -118,11 +116,11 @@ module Legion
             end.freeze
           end
 
-          def fingerprints(files:)
+          def fingerprints(files:, **)
             files.sort.to_h.transform_values { |bytes| sha(bytes: bytes) }
           end
 
-          def sha(bytes:)
+          def sha(bytes:, **)
             Digest::SHA256.hexdigest(bytes).freeze
           end
         end

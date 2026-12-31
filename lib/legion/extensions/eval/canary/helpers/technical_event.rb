@@ -43,9 +43,7 @@ module Legion
                            title: label, closes: event.fetch(:closes, [])).merge(measurement)
             end
 
-            private
-
-            def identified?(repository:, event:)
+            def identified?(repository:, event:, **)
               return false unless event[:repository] == repository && event[:source] == 'github'
               return false unless event[:title].is_a?(String) && event[:title].valid_encoding?
               return false unless event[:number].is_a?(Integer) && event[:number].positive?
@@ -62,13 +60,13 @@ module Legion
               false
             end
 
-            def issue?(event:, repository:)
+            def issue?(event:, repository:, **)
               event[:state] == 'OPEN' && event[:source_id] == "github:#{repository}:issue:#{event[:number]}" &&
                 event[:url] == "https://github.com/#{repository}/issues/#{event[:number]}" &&
                 event[:revision] == event[:occurred_at] && !event.key?(:closes)
             end
 
-            def merged?(event:, repository:)
+            def merged?(event:, repository:, **)
               event[:state] == 'MERGED' && event[:source_id] == "github:#{repository}:pull:#{event[:number]}" &&
                 event[:url] == "https://github.com/#{repository}/pull/#{event[:number]}" && event[:revision].match?(/\A[0-9a-f]{40}\z/) &&
                 event[:closes].is_a?(Array) && event[:closes].size <= 100 && event[:closes].uniq.size == event[:closes].size &&
@@ -77,7 +75,7 @@ module Legion
 
             # The collector emits only complete, sorted lists. Never normalize
             # a partial or malformed list into a different piece of evidence.
-            def valid_changed_paths?(paths:)
+            def valid_changed_paths?(paths:, **)
               return false unless paths.is_a?(Array) && paths.size.between?(1, 400)
 
               bytes = 0
@@ -93,14 +91,14 @@ module Legion
               true
             end
 
-            def safe_repository_path?(path:)
+            def safe_repository_path?(path:, **)
               return false unless path.is_a?(String) && path.bytesize.between?(1, 256) && path.ascii_only?
               return false unless path.match?(%r{\A[\w.-]+(?:/[\w.-]+)*\z}) && !path.match?(%r{(?:\A|/)\.{1,2}(?:/|\z)})
 
               !path.match?(SENSITIVE_PATH)
             end
 
-            def measure(event:)
+            def measure(event:, **)
               neutral = { success: false, status: 'task.skipped', verified: false, score: nil, checks: nil }
               return neutral.merge(reason: 'open_issue') if event[:kind] == 'open_issue'
 

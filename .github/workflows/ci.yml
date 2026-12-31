@@ -9,12 +9,15 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
+    with:
+      companion-gems: >-
+        {"legion-data":{"repository":"LegionIO/legion-data","ref":"d0fb9a27c50d41f5227e14a56e4c94e01a2f0a06"}}
 
   native-logical-review:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        {"legion-llm":{"repository":"LegionIO/legion-llm","ref":"f6ee5e4f1392320dd608c50ad68a7ec48ad466f1"}}
+        {"legion-data":{"repository":"LegionIO/legion-data","ref":"d0fb9a27c50d41f5227e14a56e4c94e01a2f0a06"},"legion-llm":{"repository":"LegionIO/legion-llm","ref":"f6ee5e4f1392320dd608c50ad68a7ec48ad466f1"}}
 
   native-isolation:
     name: Native isolation (Ruby ${{ matrix.ruby }})
@@ -26,6 +29,12 @@ jobs:
         ruby: ['3.4', '4.0']
     steps:
       - uses: actions/checkout@v4
+      - name: Select the qualified native Data receiver
+        uses: actions/checkout@v4
+        with:
+          repository: LegionIO/legion-data
+          ref: d0fb9a27c50d41f5227e14a56e4c94e01a2f0a06
+          path: .ci-dependencies/legion-data
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}

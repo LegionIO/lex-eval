@@ -37,8 +37,6 @@ module Legion
             end
           end
 
-          private
-
           def load_from_prompt(name)
             return nil unless prompt_client_available?
 

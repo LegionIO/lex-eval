@@ -30,7 +30,7 @@ module Legion
     module Eval
       extend Legion::Extensions::Core if defined?(Legion::Extensions::Core)
 
-      def self.remote_invocable?
+      def self.remote_invocable?(**)
         false
       end
     end

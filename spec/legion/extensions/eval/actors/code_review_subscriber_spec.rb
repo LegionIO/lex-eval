@@ -2,10 +2,9 @@
 
 require 'spec_helper'
 
-# CodeReviewSubscriber requires Legion::Extensions::Actors::Subscription (LegionIO runtime).
-# In standalone gem specs the base class is unavailable, so the actor file early-returns.
-RSpec.describe 'Legion::Extensions::Eval::Actor::CodeReviewSubscriber' do
-  it 'is not loaded without the LegionIO runtime' do
-    expect(defined?(Legion::Extensions::Eval::Actor::CodeReviewSubscriber)).to be_falsey
+RSpec.describe Legion::Extensions::Eval::Actor::CodeReviewSubscriber do
+  it 'uses the real native subscription while the parent keeps its local policy' do
+    expect(described_class.superclass).to eq(Legion::Extensions::Actors::Subscription)
+    expect(Legion::Extensions::Eval.remote_invocable?).to be(false)
   end
 end

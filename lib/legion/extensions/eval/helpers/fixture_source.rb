@@ -14,7 +14,7 @@ module Legion
         class FixtureSource
           include Legion::Extensions::Eval::Helpers::FixtureSetup
 
-          attr_reader :digest, :syntax, :examples, :constructors, :bindings
+          attr_reader :digest, :syntax, :examples, :constructors, :bindings, :layout, :resets, :optional
 
           def initialize(source:, **)
             @digest = Digest::SHA256.hexdigest(source)
@@ -71,16 +71,10 @@ module Legion
             constructors.size == original.constructors.size && @unguarded.empty?
           end
 
-          protected
-
-          attr_reader :layout, :resets, :optional
-
-          private
-
           # Change only the parsed method identifier before comparing trees.
           # Text inside a string, assertion or comment cannot substitute for
           # an actor construction at its original site.
-          def normalize_constructors(program:, source:)
+          def normalize_constructors(program:, source:, **)
             targets = []
             names = %w[described_class actor_class]
             program.breadth_first_search do |node|
@@ -102,7 +96,7 @@ module Legion
             Prism.parse(copy).value
           end
 
-          def inspect_body(body:, scope:)
+          def inspect_body(body:, scope:, **)
             body.body.each do |node|
               if scope.empty? && node.is_a?(Prism::UnlessNode) && node.predicate.is_a?(Prism::DefinedNode)
                 @optional << node
@@ -121,7 +115,7 @@ module Legion
             end
           end
 
-          def inspect_example(node:, scope:)
+          def inspect_example(node:, scope:, **)
             assertion = node.block.breadth_first_search do |call|
               call.is_a?(Prism::CallNode) && %i[to not_to to_not].include?(call.name) &&
                 call.receiver.is_a?(Prism::CallNode) && call.receiver.name == :expect
@@ -133,20 +127,20 @@ module Legion
             @unguarded.delete_if { |position| (node.location.start_offset...node.location.end_offset).cover?(position) }
           end
 
-          def group?(node:)
+          def group?(node:, **)
             node.is_a?(Prism::CallNode) && %i[describe context].include?(node.name) &&
               node.block.is_a?(Prism::BlockNode) && node.block.parameters.nil? && node.block.body.is_a?(Prism::StatementsNode)
           end
 
-          def hook?(node:, name:)
+          def hook?(node:, name:, **)
             node.is_a?(Prism::CallNode) && node.name == name && node.receiver.nil? && node.arguments.nil? && node.block.is_a?(Prism::BlockNode)
           end
 
-          def setup_hook?(node:)
+          def setup_hook?(node:, **)
             hook?(node: node, name: :before) && node.block.parameters.nil? && node.block.body.is_a?(Prism::StatementsNode)
           end
 
-          def inspect_setup(nodes:, scope:)
+          def inspect_setup(nodes:, scope:, **)
             if nodes.size == 2 && nodes.first.slice == 'Legion::Extensions.instance_variable_set(:@load_yaml_agents, nil)' &&
                nodes.last.is_a?(Prism::UnlessNode) && nodes.last.predicate.is_a?(Prism::DefinedNode)
               @resets << scope
@@ -171,7 +165,7 @@ module Legion
             end
           end
 
-          def setting_or_statement(step:, scope:)
+          def setting_or_statement(step:, scope:, **)
             case step
             when statement(text: 'allow(Legion::Settings).to receive(:dig).and_call_original')
               @settings_reads[scope] << :fallback
@@ -190,13 +184,13 @@ module Legion
             end
           end
 
-          def strict_binding(scope:, value:)
+          def strict_binding(scope:, value:, **)
             @bindings |= [[scope, value]]
             @isolated &&= @settings_reads.any? { |group, reads| reads.include?(:fallback) && scope.take(group.size) == group }
             @settings_reads[scope] << :directory
           end
 
-          def isolated_hook?(hook:, scope:)
+          def isolated_hook?(hook:, scope:, **)
             parameter = hook.block.parameters&.slice
             return false unless parameter&.match?(/\A\|[a-z_]\w*\|\z/)
 
@@ -212,7 +206,7 @@ module Legion
             true
           end
 
-          def overlay?(body:, variable:)
+          def overlay?(body:, variable:, **)
             return false unless body.is_a?(Prism::StatementsNode) && body.body.one?
 
             call = body.body.first
@@ -225,7 +219,7 @@ module Legion
             actions.is_a?(Prism::StatementsNode) && actions.body.one? && actions.body.first.slice == "#{variable}.run"
           end
 
-          def restores_loader?(body:, variable:)
+          def restores_loader?(body:, variable:, **)
             return false unless body.is_a?(Prism::BeginNode) && body.ensure_clause
             return false unless [body.rescue_clause, body.else_clause].all?(&:nil?)
 

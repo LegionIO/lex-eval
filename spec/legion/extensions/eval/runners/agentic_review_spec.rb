@@ -24,9 +24,10 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
     it 'supports the module receiver used by CodeReview and emits one dispatch marker' do
       logger = spy('logger')
-      allow(described_class).to receive(:log).and_return(logger)
+      allow_any_instance_of(Legion::Extensions::Eval::Helpers::AgenticReview).to receive(:log).and_return(logger)
       expect(described_class.review_output(input: 'query', output: 'answer')).to eq(review_result)
-      expect(logger).to have_received(:info).once.with(a_string_including('action=llm_call', 'source=lex-eval', 'operation=agentic_review', 'api=structured'))
+      expect(logger).to have_received(:unknown).once.with(a_string_including('action=llm_call', 'source=lex-eval', 'operation=agentic_review',
+                                                                             'api=structured'))
       expect(Legion::LLM).to have_received(:structured).once.with(
         hash_including(tools: [], tool_choice: { mode: :none }, debate: false,
                        caller: a_hash_including(extension: 'lex-eval', requested_by: a_hash_including(type: :service)),
@@ -343,7 +344,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
     context 'when review_output raises an error' do
       before do
-        allow(host).to receive(:review_output).and_raise(StandardError, 'LLM unavailable')
+        allow_any_instance_of(Legion::Extensions::Eval::Helpers::AgenticReview).to receive(:review_output).and_raise(StandardError, 'LLM unavailable')
       end
 
       it 'returns reviewed: false with reason' do

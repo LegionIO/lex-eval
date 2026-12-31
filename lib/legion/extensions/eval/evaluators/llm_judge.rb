@@ -35,9 +35,7 @@ module Legion
             end
           end
 
-          private
-
-          def evaluate_impl(input:, output:, expected:)
+          def evaluate_impl(input:, output:, expected:, **)
             return unverified(reason: 'missing output') if output.to_s.strip.empty?
             return unverified(reason: 'missing reference') if @config[:requires_expected] && expected.to_s.strip.empty?
 
@@ -53,8 +51,8 @@ module Legion
             evaluate_structured(prompt: prompt)
           end
 
-          def evaluate_structured(prompt:)
-            log.info "action=llm_call source=lex-eval operation=judge api=structured input_bytes=#{prompt.bytesize}"
+          def evaluate_structured(prompt:, **)
+            log.unknown "action=llm_call source=lex-eval operation=judge api=structured input_bytes=#{prompt.bytesize}"
             result = llm_structured(
               messages: [{ role: 'user', content: prompt }], schema: JUDGE_SCHEMA, intent: { capability: :reasoning },
               caller: { extension: 'lex-eval', operation: 'judge',
@@ -73,7 +71,7 @@ module Legion
             unverified(reason: 'structured evaluation failed')
           end
 
-          def valid_grade?(grade:)
+          def valid_grade?(grade:, **)
             score = grade[:score]
             return false unless score.is_a?(Numeric) && score.real? && score.finite? && score.between?(0, 1)
             return false unless [true, false].include?(grade[:passed])
@@ -83,11 +81,11 @@ module Legion
             evidence.is_a?(Array) && evidence.all?(String)
           end
 
-          def unverified(reason:)
+          def unverified(reason:, **)
             { score: 0.0, passed: false, explanation: "evaluation error: #{reason}", evidence: [], reason: :unverified_judgment }
           end
 
-          def render_template(input:, output:, expected:)
+          def render_template(input:, output:, expected:, **)
             if @config[:template].is_a?(String)
               values = { '{{input}}' => input.to_s, '{{output}}' => output.to_s, '{{expected}}' => expected.to_s }
               return @config[:template].gsub(/\{\{(?:input|output|expected)\}\}/, values)

@@ -1,20 +1,11 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require 'sequel'
+require_relative '../../../../support/annotation_store'
 
 RSpec.describe Legion::Extensions::Eval::Runners::Annotation do
-  let(:db) { Sequel.sqlite }
-  let(:host) do
-    obj = Object.new
-    obj.extend(described_class)
-    obj.instance_variable_set(:@db, db)
-    obj
-  end
-
-  before do
-    Legion::Extensions::Eval::Helpers::AnnotationSchema.create_tables(db)
-  end
+  include_context 'with the selected native annotation store'
+  let(:host) { Legion::Extensions::Eval::Client.new }
 
   describe '#create_queue' do
     it 'creates a named queue' do
@@ -132,5 +123,59 @@ RSpec.describe Legion::Extensions::Eval::Runners::Annotation do
       expect(result[:rows].first[:input]).to eq('i1')
       expect(result[:rows].first[:label_score]).to eq(0.9)
     end
+  end
+
+  it 'does not claim completion for a missing item' do
+    expect(host.complete_annotation(item_id: 99, label_score: 1.0)).to include(success: false, completed: false, error: 'item_not_found')
+    expect(host.skip_annotation(item_id: 99)).to include(success: false, skipped: false, error: 'item_not_found')
+  end
+
+  it 'does not reassign a previously assigned item' do
+    host.create_queue(name: 'single')
+    host.enqueue_items(queue_name: 'single', items: [{ input: 'item', output: 'answer' }])
+    first = host.assign_next(queue_name: 'single', annotator: 'first')
+    second = host.assign_next(queue_name: 'single', annotator: 'second')
+    expect(first[:assigned]).to eq(1)
+    expect(second).to include(success: true, assigned: 0, items: [])
+  end
+
+  it 'returns plain records through the actual named models' do
+    host.create_queue(name: 'plain')
+    queue = Legion::Data::Model::Local::Eval::AnnotationQueue.on.queue(name: 'plain')
+    expect(queue).to be_a(Hash)
+    expect(queue[:name]).to eq('plain')
+  end
+
+  it 'retains an honestly incomplete batch instead of implying rollback' do
+    host.create_queue(name: 'partial')
+    result = host.enqueue_items(queue_name: 'partial', items: [{ input: 'retained', output: 'answer' }, { input: nil, output: 'invalid' }])
+    expect(result).to include(success: false, incomplete: true, error: 'annotation_enqueue_incomplete')
+    expect(result[:item_ids].size).to eq(1)
+    expect(host.queue_stats(queue_name: 'partial')).to include(total: 1, pending: 1)
+  end
+
+  it 'claims one pending item once when two native clients compete' do
+    host.create_queue(name: 'competing')
+    host.enqueue_items(queue_name: 'competing', items: [{ input: 'one', output: 'answer' }])
+    clients = [host, Legion::Extensions::Eval::Client.new]
+    results = clients.each_with_index.map do |client, index|
+      Thread.new { client.assign_next(queue_name: 'competing', annotator: "reviewer-#{index}", count: 1) }
+    end.map(&:value)
+    expect(results).to all(include(success: true))
+    expect(results.sum { |result| result[:assigned] }).to eq(1)
+    expect(results.flat_map { |result| result[:items] }.map { |item| item[:id] }.uniq.size).to eq(1)
+  end
+
+  it 'does not retarget an existing client when another store is explicitly selected' do
+    original = host
+    original.create_queue(name: 'original')
+    path = File.join(File.dirname(Legion::Data::Local.db_path), 'different.sqlite3')
+    Legion::Data::Local.shutdown
+    Legion::Data::Local.setup(database: path)
+    Legion::Extensions::Eval::Helpers::AnnotationSchema.create_tables
+    other = Legion::Extensions::Eval::Client.new
+    expect(original.create_queue(name: 'must_not_move')).to include(success: false, error: 'annotation_store_unavailable')
+    expect(other.queue_stats(queue_name: 'must_not_move')).to include(success: false, error: 'queue_not_found')
+    expect(other.create_queue(name: 'selected')).to include(success: true, created: true)
   end
 end

@@ -64,9 +64,7 @@ module Legion
             unassessed(reason: 'invalid_native_execution', spec_sha256: spec_sha256)
           end
 
-          private
-
-          def evaluation_inputs(source:, prelude:, spec_code:, spec_sha256:, input_bytes:)
+          def evaluation_inputs(source:, prelude:, spec_code:, spec_sha256:, input_bytes:, **)
             return { error: 'invalid_comparison_input' } unless input_bytes.is_a?(Integer) && input_bytes.positive?
             return { error: 'invalid_comparison_input' } unless valid_text?(source) && !source.strip.empty? && valid_text?(prelude) &&
                                                                 valid_text?(spec_code) && !spec_code.strip.empty?
@@ -82,21 +80,21 @@ module Legion
             value.is_a?(String) && value.valid_encoding? && !value.include?("\0")
           end
 
-          def valid_mapping?(mapping:, spec_sha256:)
+          def valid_mapping?(mapping:, spec_sha256:, **)
             return false unless checksum?(spec_sha256) && mapping.is_a?(Array) && !mapping.empty?
             return false unless mapping.all? { |row| valid_mapping_row?(row: row, spec_sha256: spec_sha256) }
 
             MAPPING_KEYS.all? { |key| mapping.map { |row| row[key] }.uniq.size == mapping.size }
           end
 
-          def valid_mapping_row?(row:, spec_sha256:)
+          def valid_mapping_row?(row:, spec_sha256:, **)
             return false unless row.is_a?(Hash) && row.keys.sort_by(&:to_s) == MAPPING_KEYS
             return false unless %i[check_id native_rspec_id].all? { |key| valid_text?(row[key]) && !row[key].empty? }
 
             checksum?(row[:opaque_example_id]) && row[:opaque_example_id] == sha(json_dump([spec_sha256, row[:native_rspec_id]]))
           end
 
-          def valid_execution?(execution:, stage:, evidence:, spec_sha256:, code_sha256:)
+          def valid_execution?(execution:, stage:, evidence:, spec_sha256:, code_sha256:, **)
             return false unless execution.is_a?(Hash) && stage.is_a?(Hash) && evidence.is_a?(Hash)
             return false unless successful_stage?(execution: execution, name: :syntax) && successful_stage?(execution: execution, name: :security)
             return false unless valid_evidence?(evidence: evidence, spec_sha256: spec_sha256, code_sha256: code_sha256)
@@ -107,7 +105,7 @@ module Legion
             consistent_outcome?(execution: execution, stage: stage, evidence: evidence, counts: counts)
           end
 
-          def valid_evidence?(evidence:, spec_sha256:, code_sha256:)
+          def valid_evidence?(evidence:, spec_sha256:, code_sha256:, **)
             return false unless evidence[:pid].is_a?(Integer) && evidence[:pid].positive?
             return false unless %i[code_sha256 spec_sha256 report_sha256 evidence_sha256].all? { |key| checksum?(evidence[key]) }
             return false unless evidence[:spec_sha256] == spec_sha256 && (!code_sha256 || evidence[:code_sha256] == code_sha256)
@@ -115,25 +113,25 @@ module Legion
             evidence[:evidence_sha256] == sha(json_dump(evidence.except(:evidence_sha256)))
           end
 
-          def consistent_outcome?(execution:, stage:, evidence:, counts:)
+          def consistent_outcome?(execution:, stage:, evidence:, counts:, **)
             passed = counts[:failures].zero?
             expected_exit = passed ? 0 : 1
             stage[:passed] == passed && execution[:passed] == passed && stage[:exit_code] == expected_exit && evidence[:exit_code] == expected_exit
           end
 
-          def successful_stage?(execution:, name:)
+          def successful_stage?(execution:, name:, **)
             stages = execution[:stages]
             stage = stages.is_a?(Hash) && stages[name]
             stage.is_a?(Hash) && stage[:passed] == true
           end
 
-          def valid_counts?(counts:)
+          def valid_counts?(counts:, **)
             counts.is_a?(Hash) && counts.keys.sort_by(&:to_s) == COUNT_KEYS && counts.values.all? { |value| value.is_a?(Integer) && value >= 0 } &&
               counts[:examples].positive? && counts[:pending].zero? && counts[:errors].zero? &&
               counts[:examples] == counts[:passed] + counts[:failures]
           end
 
-          def native_statuses(evidence:, mapping:)
+          def native_statuses(evidence:, mapping:, **)
             rows = evidence[:examples]
             return unless rows.is_a?(Array) && rows.size == evidence[:counts][:examples]
             return unless rows.all? { |row| valid_native_row?(row: row) }
@@ -147,7 +145,7 @@ module Legion
             rows.to_h { |row| [row[:id], row[:status]] }
           end
 
-          def expectation_failures?(evidence:, rows:)
+          def expectation_failures?(evidence:, rows:, **)
             failed = rows.filter_map { |row| row[:id] if row[:status] == 'failed' }
             return failed.empty? unless evidence.key?(:expectation_failures)
 
@@ -155,11 +153,11 @@ module Legion
             proven.is_a?(Array) && proven.all? { |id| checksum?(id) } && proven.uniq.size == proven.size && proven.sort == failed.sort
           end
 
-          def valid_native_row?(row:)
+          def valid_native_row?(row:, **)
             row.is_a?(Hash) && row.keys.sort_by(&:to_s) == %i[id status] && checksum?(row[:id]) && STATUSES.include?(row[:status])
           end
 
-          def unassessed(reason:, spec_sha256:, native_json: nil)
+          def unassessed(reason:, spec_sha256:, native_json: nil, **)
             { assessment_status: 'unassessed', checks: [], reason: reason,
               spec_sha256: spec_sha256, native_evaluation_json: native_json }
           end

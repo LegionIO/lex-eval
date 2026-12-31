@@ -9,7 +9,7 @@ require 'legion/extensions/llm/vllm/helpers/callable'
 class NativeLogicalReviewFixture
   attr_reader :requests, :callable
 
-  def initialize(route:, limit:, &responder)
+  def initialize(route:, limit:, **, &responder)
     @route = route
     @requests = []
     @responder = responder
@@ -35,9 +35,7 @@ class NativeLogicalReviewFixture
     Legion::JSON.dump({ recommendation: 'approve', confidence: 0.95, issues: [], explanation: 'The declared result satisfies the supplied criteria.' })
   end
 
-  private
-
-  def publish(limit:)
+  def publish(limit:, **)
     key = Legion::Extensions::Llm::Inventory::Identity::InstanceKey.new(provider_family: @route.fetch(:provider), instance_id: @route.fetch(:instance))
     coordinator = Legion::Extensions::Llm::Inventory::ProbeCoordinator.new(instance_key: key, enqueue: ->(**) { true })
     token = Legion::Extensions::Llm::Inventory::Registry.claim_instance(instance_key: key, callable: @callable, probe_request_handle: coordinator)

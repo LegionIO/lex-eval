@@ -58,13 +58,11 @@ module Legion
               reason: reason || unknown, counterexample: evidence }.compact
           end
 
-          private
-
           def baseline_sources(sources:, **)
             analyze(sources: sources)
           end
 
-          def valid_text?(text:)
+          def valid_text?(text:, **)
             text.is_a?(String) && text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?) && !text.include?("\0")
           end
 

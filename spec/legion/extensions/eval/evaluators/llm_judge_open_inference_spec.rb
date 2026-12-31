@@ -2,6 +2,8 @@
 
 require 'spec_helper'
 require 'support/structured_review'
+require 'legion/telemetry'
+require 'legion/telemetry/open_inference'
 
 RSpec.describe 'LlmJudge OpenInference instrumentation' do
   include_context 'with a structured reviewer'
@@ -10,15 +12,7 @@ RSpec.describe 'LlmJudge OpenInference instrumentation' do
   let(:evaluator) { Legion::Extensions::Eval::Evaluators::LlmJudge.new(name: 'hallucination', config: config) }
 
   before do
-    stub_const('Legion::Telemetry::OpenInference', Module.new do
-      def self.open_inference_enabled?
-        true
-      end
-
-      def self.evaluator_span(**)
-        yield(nil)
-      end
-    end)
+    allow(Legion::Telemetry::OpenInference).to receive(:evaluator_span).and_yield(nil)
 
     allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: { score: 0.85, passed: true, explanation: 'Good.' } })
   end

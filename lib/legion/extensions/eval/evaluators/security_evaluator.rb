@@ -17,7 +17,7 @@ module Legion
             dynamic_dispatch:   /\.(?:send|public_send|__send__)\s*\([^:'"]/
           }.freeze
 
-          def check(code:)
+          def check(code:, **)
             flagged = dynamic_code_calls(code: code)
 
             code.each_line.with_index(1) do |line, line_num|
@@ -36,9 +36,7 @@ module Legion
             { passed: flagged.empty?, flagged: flagged }
           end
 
-          private
-
-          def dynamic_code_calls(code:)
+          def dynamic_code_calls(code:, **)
             nodes = [Prism.parse(code).value]
             flagged = []
             nodes.each do |node|

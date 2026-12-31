@@ -26,10 +26,8 @@ module Legion
             @measurements = measurements if measurements.instance_of?(Legion::Extensions::Eval::Helpers::InterfaceEvidence)
           end
 
-          private
-
           # Evidence explains an already failed comparison. It never decides a grade.
-          def counterexample(files:, original:, checks:)
+          def counterexample(files:, original:, checks:, **)
             return unless @measurements && checks[:scope] && checks[:syntax]
             return unless files[:digests].except(@path) == original[:digests].except(@path)
 
@@ -57,11 +55,11 @@ module Legion
               owner.public_instance_method(@method.name) == @method && owner.instance_method(:method_missing).owner == BasicObject
           end
 
-          def valid_path?(path:)
+          def valid_path?(path:, **)
             valid_text?(text: path) && path.match?(%r{\A(?:[\w-]+/)*[\w-]+\.rb\z})
           end
 
-          def analyze(sources:)
+          def analyze(sources:, **)
             return unless sources.is_a?(Hash) && sources.any?
             return unless sources.all? { |path, source| valid_path?(path: path) && valid_text?(text: source) }
 
@@ -78,7 +76,7 @@ module Legion
 
           # A direct call to the approved member may have one missing required
           # keyword. Only the independent reference selects its caller binding.
-          def baseline_sources(sources:, control:)
+          def baseline_sources(sources:, control:, **)
             original = super
             site = original&.dig(:site)
             return original unless self.class::METHOD == Legion::Extensions::Eval::Helpers::SourceComparison::INTERFACE
@@ -90,7 +88,7 @@ module Legion
             original.merge(keyword: keyword, parameter: forwarded_parameter(site: control&.dig(:site), keyword: keyword))
           end
 
-          def omitted_keyword(site:)
+          def omitted_keyword(site:, **)
             shape = arguments(site: site)
             return unless shape && (shape[:positional] + shape[:keywords].values).all? { |node| simple_input?(node: node) }
 
@@ -100,12 +98,12 @@ module Legion
 
           # Keyword order may vary only when the original arguments cannot
           # reassign the caller parameter before it is read.
-          def simple_input?(node:)
+          def simple_input?(node:, **)
             node = node.value if node.is_a?(Prism::ImplicitNode)
             node.is_a?(Prism::LocalVariableReadNode) || literal?(node: node)
           end
 
-          def forwarded_parameter(site:, keyword:)
+          def forwarded_parameter(site:, keyword:, **)
             return unless site && site[:parameters]
 
             value = arguments(site: site)&.dig(:keywords, keyword)
@@ -125,7 +123,7 @@ module Legion
             nil
           end
 
-          def measure(files:, original:)
+          def measure(files:, original:, **)
             present = !files.nil? && !original.nil?
             scope = present && files[:digests].key?(@path) && files[:digests].keys.sort == original[:digests].keys.sort
             syntax = scope && files[:syntax]
@@ -140,7 +138,7 @@ module Legion
             { status: status, passed: status == :passed, checks: checks, source_digests: files ? files[:digests] : {} }
           end
 
-          def preserved?(files:, original:)
+          def preserved?(files:, original:, **)
             return false unless files[:digests].except(@path) == original[:digests].except(@path)
 
             current = files[:site]
@@ -151,7 +149,7 @@ module Legion
             same_input?(expected: previous[:arguments], actual: current[:arguments])
           end
 
-          def preserved_inputs?(previous:, current:, keyword:)
+          def preserved_inputs?(previous:, current:, keyword:, **)
             return false unless current[:direct] && current[:member] == previous[:member]
 
             old = arguments(site: previous)
@@ -166,14 +164,14 @@ module Legion
           # Prism compares floats numerically, so its structural match alone
           # accepts a changed sign on zero. Preserve literal and local tokens
           # while still accepting changes to whitespace around the arguments.
-          def same_input?(expected:, actual:)
+          def same_input?(expected:, actual:, **)
             return false unless actual in ^expected
             return true if expected.nil? || actual.slice == expected.slice
 
             input_tokens(node: expected) == input_tokens(node: actual)
           end
 
-          def input_tokens(node:)
+          def input_tokens(node:, **)
             tokens = []
             node.breadth_first_search do |part|
               tokens << part.slice if literal?(node: part) || part.is_a?(Prism::LocalVariableReadNode)
@@ -184,7 +182,7 @@ module Legion
 
           # Inspect complete statements only. A method name in a string,
           # argument, comment or unrelated receiver cannot stand in for a call.
-          def call_site(program:, source:)
+          def call_site(program:, source:, **)
             sites = []
             program.breadth_first_search do |node|
               if node.is_a?(Prism::StatementsNode)
@@ -209,7 +207,7 @@ module Legion
             site
           end
 
-          def recognize(call:, source:)
+          def recognize(call:, source:, **)
             return unless ordinary?(node: call)
 
             # A missing zero-argument accessor can precede the terminal
@@ -230,15 +228,15 @@ module Legion
             }
           end
 
-          def ordinary?(node:)
+          def ordinary?(node:, **)
             node.is_a?(Prism::CallNode) && node.call_operator == '.' && !node.block && node.message == node.name.to_s
           end
 
-          def receiver?(node:)
+          def receiver?(node:, **)
             (node.is_a?(Prism::LocalVariableReadNode) || (node.is_a?(Prism::CallNode) && node.variable_call?)) && node.name == @receiver
           end
 
-          def supported?(site:, original:)
+          def supported?(site:, original:, **)
             return false unless site && site[:direct] && site[:member] == @method.name
 
             shape = arguments(site: site)
@@ -249,7 +247,7 @@ module Legion
             !expected.nil? && expected == forwarded_parameter(site: site, keyword: original[:keyword])
           end
 
-          def arguments(site:)
+          def arguments(site:, **)
             values = site[:arguments]&.arguments.to_a.dup
             keywords = values.pop if values.last.is_a?(Prism::KeywordHashNode)
             return if values.any? { |value| value.is_a?(Prism::SplatNode) || value.is_a?(Prism::ForwardingArgumentsNode) }
@@ -263,11 +261,11 @@ module Legion
             { positional: values, keywords: names.zip(entries.map(&:value)).to_h }
           end
 
-          def required_keywords(params:)
+          def required_keywords(params:, **)
             params.filter_map { |kind, key| key.to_s if kind == :keyreq }
           end
 
-          def counts(shape:, member:)
+          def counts(shape:, member:, **)
             params = member.parameters
             names = shape[:keywords].keys
             minimum = params.count { |kind, _| kind == :req }
@@ -279,11 +277,11 @@ module Legion
               missing_keywords: (required - names).size, extra_keywords: extra }
           end
 
-          def accepted?(shape:, member:)
+          def accepted?(shape:, member:, **)
             !Legion::Extensions::Eval::Helpers::SourceComparison.argument_mismatch?(counts: counts(shape: shape, member: member))
           end
 
-          def explain_call(before:, site:, member:, checks:)
+          def explain_call(before:, site:, member:, checks:, **)
             shape = arguments(site: site)
             return unless shape
 
@@ -305,7 +303,7 @@ module Legion
             { source: 'declaration', criterion: 'public_interface', control: 'unsupported_arguments', observed_input: details }
           end
 
-          def changed_literal(original:, proposal:)
+          def changed_literal(original:, proposal:, **)
             return unless original && original[:keywords].keys == proposal[:keywords].keys && original[:positional].size == proposal[:positional].size
 
             old = original[:positional] + original[:keywords].values
@@ -323,7 +321,7 @@ module Legion
               argument_kind: index < count ? 'positional' : 'keyword', argument_position: index < count ? index + 1 : index - count + 1 }
           end
 
-          def literal?(node:)
+          def literal?(node:, **)
             node in Prism::StringNode | Prism::SymbolNode | Prism::IntegerNode | Prism::FloatNode | Prism::TrueNode | Prism::FalseNode | Prism::NilNode
           end
         end

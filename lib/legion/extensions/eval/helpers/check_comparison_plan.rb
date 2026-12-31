@@ -80,21 +80,19 @@ module Legion
             proof
           end
 
-          private
-
-          def valid_arms?(arms:)
+          def valid_arms?(arms:, **)
             arms.is_a?(Array) && arms.size.between?(2, @limits[:max_arms]) && arms.uniq.size == arms.size &&
               arms.all? { |id| identifier?(value: id) }
           end
 
-          def valid_cases?(cases:)
+          def valid_cases?(cases:, **)
             return false unless cases.is_a?(Array) && cases.size.between?(1, @limits[:max_cases])
             return false unless cases.all? { |row| row.is_a?(Hash) && row.keys.sort_by(&:to_s) == CASE_KEYS && identifier?(value: row[:case_id]) }
 
             cases.map { |row| row[:case_id] }.uniq.size == cases.size
           end
 
-          def valid_order?(order:, arms:, cases:)
+          def valid_order?(order:, arms:, cases:, **)
             return false unless order.is_a?(Array)
             return false unless order.all? do |row|
               row.is_a?(Hash) && row.keys.sort_by(&:to_s) == %i[arm_id case_id] &&
@@ -105,7 +103,7 @@ module Legion
             order.map { |row| row.values_at(:arm_id, :case_id) }.sort == expected
           end
 
-          def control_documents(row:)
+          def control_documents(row:, **)
             files = %i[spec_file prelude_file mapping_file control_file].to_h { |key| [key, file_bytes(reference: row[key])] }
             @codec.reject!(reason: :empty_specification) if files[:spec_file].strip.empty?
             mapping = json_load(files[:mapping_file])
@@ -125,7 +123,7 @@ module Legion
             @codec.reject!(reason: :invalid_control_document)
           end
 
-          def prepare_case(row:, pins:)
+          def prepare_case(row:, pins:, **)
             @codec.reject!(reason: :invalid_case) unless row.is_a?(Hash) && identifier?(value: row[:case_id])
             unless @codec.checksum?(value: row[:original_source_sha256]) && @codec.checksum?(value: row[:reset_sha256])
               @codec.reject!(reason: :invalid_case_identity)
@@ -147,7 +145,7 @@ module Legion
               parent_record_sha256: proof[:record_sha256], native_evaluation_json: baseline[:native_evaluation_json] }
           end
 
-          def identifier?(value:)
+          def identifier?(value:, **)
             value.is_a?(String) && value.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\z/)
           end
         end

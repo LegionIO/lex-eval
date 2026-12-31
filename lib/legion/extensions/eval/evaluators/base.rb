@@ -7,12 +7,12 @@ module Legion
         class Base
           attr_reader :name, :config
 
-          def initialize(name:, config: {})
+          def initialize(name:, config: {}, **)
             @name   = name
             @config = config
           end
 
-          def evaluate(input:, output:, expected: nil, context: {})
+          def evaluate(input:, output:, expected: nil, context: {}, **)
             raise NotImplementedError, "#{self.class}#evaluate must be implemented"
           end
         end

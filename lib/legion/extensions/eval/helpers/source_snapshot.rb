@@ -72,16 +72,14 @@ module Legion
               } }
           end
 
-          private
-
-          def canonical_path(path:)
+          def canonical_path(path:, **)
             value = path.to_s if path.is_a?(String) || path.is_a?(Symbol)
             raise ArgumentError, 'invalid canonical source path' unless value&.match?(%r{\Alib/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.rb\z})
 
             value.dup.freeze
           end
 
-          def verified_source(entry:)
+          def verified_source(entry:, **)
             raise ArgumentError, 'invalid approved source entry' unless entry in { source: String, sha256: String, **nil }
 
             source, sha256 = entry.values_at(:source, :sha256)
@@ -105,7 +103,7 @@ module Legion
             raise ArgumentError, "invalid snapshot source root: #{e.message}"
           end
 
-          def checksum(dir:, path:)
+          def checksum(dir:, path:, **)
             expected = File.join(File.realpath(dir), path)
             raise IOError, 'staged source identity changed' unless File.file?(expected) && File.realpath(expected) == expected
 

@@ -23,9 +23,16 @@ module Legion
           }
         }
       end
+
+      # Online evaluation predates the extensions.eval tree. Preserve its
+      # published root and explicit disable setting without creating an alias.
+      def self.online_default_settings(**)
+        { enabled: true, evaluators: %w[toxicity], sample_rate: 1.0 }
+      end
     end
   end
 end
 
 # Standalone clients and Mind Growth can load the runners before host discovery.
 Legion::Settings.get.load_module_settings(extensions: { eval: Legion::Extensions::Eval.default_settings })
+Legion::Settings.get.load_module_settings(eval: { online: Legion::Extensions::Eval.online_default_settings })

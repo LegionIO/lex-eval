@@ -41,13 +41,15 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
   end
 
   it 'uses the configured minimum confidence for an approval' do
-    allow(Legion::Extensions::Eval).to receive(:settings).and_return({ review: { minimum_confidence: 0.99 } })
-    expect(described_class.review_generated(**request)).to include(passed: false, verdict: 'revise', issues: ['approval confidence 0.98 below 0.99'])
+    Legion::Settings.with_overlay(extensions: { eval: { review: { minimum_confidence: 0.99 } } }) do
+      expect(described_class.review_generated(**request)).to include(passed: false, verdict: 'revise', issues: ['approval confidence 0.98 below 0.99'])
+    end
   end
 
   it 'keeps an unavailable spec stage from reaching a reviewer and includes the cause' do
     validation[:run_specs] = true
-    allow(described_class).to receive(:run_specs).and_return({ passed: false, output: '', errors: 'runner unavailable', exit_code: -1 })
+    allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:run_specs)
+      .and_return({ passed: false, output: '', errors: 'runner unavailable', exit_code: -1 })
     result = described_class.review_generated(**request, spec_code: '# fixture')
     expect(result).to include(passed: false, verdict: 'revise', issues: ['specs failed: runner unavailable'])
     expect(Legion::LLM).not_to have_received(:structured)
@@ -153,7 +155,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
 
     it 'keeps a passing supplied suite distinct from a missing suite' do
       validation.merge!(run_specs: true, quality_gate: { enabled: true })
-      allow(described_class).to receive(:run_specs).and_return({ passed: true })
+      allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:run_specs).and_return({ passed: true })
       expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: 1.0, quality: 0.98, security: 1.0)
                                              .and_return({ pass: true, aggregate: 0.996, threshold: 0.8 })
       expect(described_class.review_generated(**request, spec_code: '# reviewed')).to include(passed: true, verdict: 'approve')
