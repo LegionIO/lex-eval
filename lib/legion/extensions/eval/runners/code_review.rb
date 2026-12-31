@@ -109,7 +109,7 @@ module Legion
             models = review_models
             models = validation[:review_models] if models.nil? && validation && validation[:llm_review]
             route, route_error = pinned_review_route(models: models)
-            controlled = route || !extra[:instance].nil? || !extra[:maximum_attempts].nil? || ![nil, false].include?(extra[:include_metadata])
+            controlled = route || !extra[:instance].nil? || !extra[:maximum_attempts].nil?
             return unless route_error || controlled
 
             stage = unavailable_review(reason: route_error || 'native_review_controls_unsupported')
@@ -308,11 +308,12 @@ module Legion
             end
 
             result = Legion::Extensions::Eval::Runners::AgenticReview.review_output(
-              input:         context,
-              output:        code,
-              review_prompt: 'Review this generated Ruby code for correctness, safety, and Legion conventions.',
-              model:         normalized&.dig(:model),
-              provider:      normalized&.dig(:provider)
+              input:            context,
+              output:           code,
+              review_prompt:    'Review this generated Ruby code for correctness, safety, and Legion conventions.',
+              model:            normalized&.dig(:model),
+              provider:         normalized&.dig(:provider),
+              include_metadata: true
             )
 
             threshold = Legion::Extensions::Eval.settings[:review][:minimum_confidence]

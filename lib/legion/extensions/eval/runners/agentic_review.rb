@@ -32,7 +32,7 @@ module Legion
           def review_output(input:, output:, review_prompt: nil, model: nil, provider: nil, **options)
             # This operation has no qualified native contract for these guarantees.
             # Do not dispatch a model call to discover whether they were enforced.
-            unless options[:instance].nil? && options[:maximum_attempts].nil? && [nil, false].include?(options[:include_metadata])
+            unless options[:instance].nil? && options[:maximum_attempts].nil?
               return failed_review(reason: 'native_review_controls_unsupported').merge(status: :unsupported)
             end
 
@@ -48,7 +48,7 @@ module Legion
             request = {
               messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
               intent: { capability: :reasoning }, model: model, provider: provider,
-              max_tokens: max_tokens,
+              max_tokens: max_tokens, include_metadata: options[:include_metadata] == true,
               tools: [], tool_choice: { mode: :none }, debate: false,
               caller: { extension: 'lex-eval', operation: 'agentic_review',
                         requested_by: { type: :service, identity: 'eval', credential: :internal } }

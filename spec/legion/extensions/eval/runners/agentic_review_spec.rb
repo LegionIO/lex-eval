@@ -8,12 +8,12 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
   include_context 'with a structured reviewer'
 
-  describe '#review_output' do
-    let(:review_result) do
-      { confidence: 0.92, recommendation: 'approve',
-        issues: [], explanation: 'Output is well-structured.' }
-    end
+  let(:review_result) do
+    { confidence: 0.92, recommendation: 'approve',
+      issues: [], explanation: 'Output is well-structured.' }
+  end
 
+  describe '#review_output' do
     before { allow(Legion::LLM).to receive(:structured).and_return({ data: review_result, valid: true }) }
 
     it 'returns review with confidence and recommendation' do
@@ -72,7 +72,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
     end
     it 'refuses unsupported guarantees before checking the service or making any model request' do
       expect(Legion::LLM).not_to receive(:started?)
-      [{ instance: 'review-instance' }, { maximum_attempts: 1 }, { include_metadata: true }].each do |controls|
+      [{ instance: 'review-instance' }, { maximum_attempts: 1 }, { instance: 'review-instance', include_metadata: true },
+       { maximum_attempts: 1, include_metadata: true }].each do |controls|
         result = host.review_output(input: 'question', output: 'answer', **controls)
         expect(result).to include(status: :unsupported, recommendation: 'reject', confidence: 0.0, error: 'native_review_controls_unsupported')
         expect(result.keys).not_to include(:instance, :maximum_attempts, :metadata)
@@ -84,11 +85,17 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       metadata = { request_id: 'req-local', routing: { provider: :vllm, model: 'reviewer' } }
       data = review_result.merge(instance: 'model-claimed-instance', maximum_attempts: 1, status: 'observed', metadata: { request_id: 'forged' })
       allow(Legion::LLM).to receive(:structured).and_return({ data: data, valid: true, metadata: metadata })
-      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, model: 'reviewer', max_tokens: 2048)
+      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, model: 'reviewer', max_tokens: 2048, include_metadata: true)
 
       expect(result).to eq(review_result.merge(metadata: metadata))
-      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(provider: :vllm, model: 'reviewer', max_tokens: 2048))
+      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(provider: :vllm, model: 'reviewer', max_tokens: 2048, include_metadata: true))
     end
+    it 'keeps metadata-only grading ordinary when an older native producer omits the optional receipt' do
+      result = host.review_output(input: 'question', output: 'answer', include_metadata: true)
+      expect(result).to eq(review_result)
+      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(include_metadata: true))
+    end
+
     it 'preserves native terminal metadata on invalid structured output' do
       metadata = { request_id: 'req-failed', routing: { provider: :vllm, model: 'reviewer' } }
       allow(Legion::LLM).to receive(:structured).and_return(
@@ -104,9 +111,17 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   describe '#review_with_escalation' do
     it 'preserves an unsupported control instead of dropping it or escalating another review' do
       expect(Legion::LLM).not_to receive(:structured)
-      result = host.review_with_escalation(input: 'q', output: 'a', instance: 'review-instance')
+      result = host.review_with_escalation(input: 'q', output: 'a', instance: 'review-instance', include_metadata: true)
       expect(result).to include(status: :unsupported, recommendation: 'reject')
       expect(result.keys).not_to include(:action, :escalated)
+    end
+
+    it 'forwards an ordinary metadata-only request and preserves the actual receipt' do
+      metadata = { request_id: 'req-review' }
+      allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: review_result, metadata: metadata })
+      result = host.review_with_escalation(input: 'q', output: 'a', include_metadata: true)
+      expect(result).to include(review_result.merge(metadata: metadata, action: :auto_approve, escalated: false))
+      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(include_metadata: true))
     end
 
     it 'escalates confident rejections and requests for revision' do
@@ -170,9 +185,22 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   describe '#review_experiment' do
     it 'keeps a restricted attempt unsupported without comparing or dispatching either output' do
       expect(Legion::LLM).not_to receive(:structured)
-      result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', maximum_attempts: 1)
+      result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', maximum_attempts: 1, include_metadata: true)
       expect(result).to include(reviewed: false, status: :unsupported, reason: a_string_including('native_review_controls_unsupported'))
       expect(result).not_to have_key(:winner)
+    end
+
+    it 'preserves both ordinary metadata-only review receipts' do
+      first = { request_id: 'req-first' }
+      second = { request_id: 'req-second' }
+      allow(Legion::LLM).to receive(:structured).and_return(
+        { valid: true, data: review_result, metadata: first }, { valid: true, data: review_result, metadata: second }
+      )
+      result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', include_metadata: true)
+      expect(result).to include(reviewed: true, winner: :tie)
+      expect(result[:review_a][:metadata]).to eq(first)
+      expect(result[:review_b][:metadata]).to eq(second)
+      expect(Legion::LLM).to have_received(:structured).twice.with(hash_including(include_metadata: true))
     end
 
     # The two reviewers agreed on which retrieval log was truthful.

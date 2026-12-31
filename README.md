@@ -50,11 +50,18 @@ then returns a failed review stage with `status: :unsupported` and
 Explicit requirements remain unsupported even when the optional LLM stage is disabled. Requested
 pins are never returned as observed enforcement.
 
-`AgenticReview.review_output` likewise refuses explicit `instance`,
-`maximum_attempts` or `include_metadata: true` requirements before checking the
-service or dispatching inference. Escalation and experiment entry points preserve
-that refusal without an alternate review, comparison or escalation action. No
-version guess, operator switch or requested option waives the unsupported result.
+`AgenticReview.review_output` likewise refuses unsupported demanded `instance` or
+`maximum_attempts` guarantees before checking the service or dispatching inference.
+Escalation and experiment entry points preserve that refusal without an alternate
+review, comparison or escalation action. No version guess, operator switch or
+requested option waives the unsupported result.
+
+`include_metadata: true` is an ordinary optional native response option, not a
+demanded routing or attempt guarantee. Eval forwards it through ordinary review,
+escalation and experiment calls; CodeReview requests the same optional receipts.
+Only metadata actually returned by the producer is preserved. Older producers can
+omit it while returning an ordinary grade; missing evidence cannot qualify a
+controlled trial, and requesting metadata does not prove enforcement.
 
 Ordinary provider/model reviews and unpinned structured grades remain available
 through Legion LLM. An unavailable reviewer remains a failed panel member; Eval

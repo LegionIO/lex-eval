@@ -374,7 +374,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
             { llm_review: false, run_specs: true }
           )
           expect(described_class).not_to receive(:run_specs)
-          requests = [{ review_models: [pinned_route] }, { instance: 'review-instance' }, { maximum_attempts: 1 }, { include_metadata: true }]
+          requests = [{ review_models: [pinned_route] }, { instance: 'review-instance' }, { maximum_attempts: 1 },
+                      { maximum_attempts: 1, include_metadata: true }]
           requests.each do |controls|
             result = described_class.review_generated(code: 'puts 1', spec_code: 'RSpec.describe("example") {}', context: {}, **controls)
             expect(result).to include(passed: false, verdict: 'reject')
@@ -401,7 +402,8 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
           expect(result).to include(passed: true, verdict: 'approve')
           expect(result.dig(:stages, :llm_review)).not_to have_key(:instance)
-          expect(Legion::LLM).to have_received(:structured).once.with(hash_including(**route))
+          expect(result.dig(:stages, :llm_review, :metadata)).to include(request_id: 'req-local')
+          expect(Legion::LLM).to have_received(:structured).once.with(hash_including(**route, include_metadata: true))
         end
 
         it 'refuses non-text route identifiers without dispatch' do

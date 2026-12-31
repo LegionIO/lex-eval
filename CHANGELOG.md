@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.53] - 2026-12-31
+
+### Fixed
+- Preserve native metadata-only requests through ordinary review, escalation and experiment calls, including CodeReview receipt requests. Return only metadata actually supplied by the native producer; an omitted receipt stays absent and the option does not prove instance or attempt enforcement.
+- Keep unsupported demanded instance/attempt guarantees refused before execution, even when metadata is requested. No native schema, model route, dependency requirement or historical receipt changes.
+
 ## [0.3.52] - 2026-12-31
 
 ### Fixed
