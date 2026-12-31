@@ -140,6 +140,20 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     expect(Legion::JSON.load(parent.refresh.results)[:events]).to eq(events)
   end
 
+  it 'preserves a pathless historical receipt after a component-name projection correction' do
+    events.first[:changed_paths] = ['lib/gaia/core.rb']
+    current = assess
+    expect(current[:changed_paths]).to eq(events.first[:changed_paths])
+    historical = current.except(:changed_paths)
+    bytes = Legion::JSON.dump(historical)
+    parent_bytes = parent.results
+    child.update(status: historical[:status], results: bytes)
+
+    expect(read[:findings]).to eq([historical])
+    expect(child.refresh.results).to eq(bytes)
+    expect(parent.refresh.results).to eq(parent_bytes)
+  end
+
   it 'leaves legacy grades factual until an exact local recheck can confirm their origin' do
     events.first.delete(:origin_status)
     result = assess
@@ -383,6 +397,16 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     allow(Legion::Data::Model::Task).to receive(:columns).and_return(columns - [:results])
 
     expect(read).to include(success: false, status: 'unavailable', reason: :task_results_unavailable, findings: [])
+  end
+
+  it 'reports persistence failures through native handling and propagates programming errors' do
+    error = Sequel::DatabaseError.new('database unavailable')
+    allow(Legion::Data::Model::Task).to receive(:columns).and_raise(error)
+    expect_any_instance_of(described_class).to receive(:handle_exception).with(error, level: :warn, operation: :task_persistence_probe)
+    expect(read).to include(success: false, reason: :task_results_unavailable)
+
+    allow(Legion::Data::Model::Task).to receive(:columns).and_raise(NoMethodError, 'broken persistence call')
+    expect { read }.to raise_error(NoMethodError, /broken persistence call/)
   end
 
   it 'respects bounded limits' do

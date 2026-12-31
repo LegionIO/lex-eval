@@ -6,6 +6,7 @@ require 'securerandom'
 require 'legion/json/helper'
 require 'legion/logging'
 require 'legion/extensions/eval/helpers/comparison_codec'
+require 'legion/extensions/eval/settings'
 
 module Legion
   module Extensions
@@ -16,8 +17,10 @@ module Legion
           include Legion::JSON::Helper
           include Legion::Logging::Helper
 
+          extend Legion::Settings::Helper
+
           def self.read_only(root:, bytes: nil, **)
-            bytes ||= Legion::Settings.dig(:extensions, :eval, :comparison, :record_bytes) || 4_194_304
+            bytes = settings[:comparison][:record_bytes] if bytes.nil?
             Legion::Extensions::Eval::Helpers::ComparisonStore::ReadOnly.new(root: root, bytes: bytes)
           end
 

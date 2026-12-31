@@ -54,7 +54,7 @@ module Legion
           end
 
           def evaluate_structured(prompt:)
-            log.unknown "action=gaia_llm_call source=lex-eval operation=judge api=structured input_bytes=#{prompt.bytesize}"
+            log.info "action=llm_call source=lex-eval operation=judge api=structured input_bytes=#{prompt.bytesize}"
             result = llm_structured(
               messages: [{ role: 'user', content: prompt }], schema: JUDGE_SCHEMA, intent: { capability: :reasoning },
               caller: { extension: 'lex-eval', operation: 'judge',

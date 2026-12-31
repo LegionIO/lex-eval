@@ -72,8 +72,10 @@ module Legion
 
             def task_results_supported?
               Legion::Data::Model::Task.columns.include?(:results)
+            rescue NameError, TypeError, ArgumentError, FrozenError => e
+              raise e
             rescue StandardError => e
-              log.warn "operation=technical_findings status=unavailable reason=task_persistence_probe_failed error=#{e.class}:#{e.message}"
+              handle_exception(e, level: :warn, operation: :task_persistence_probe)
               false
             end
 
@@ -90,9 +92,14 @@ module Legion
                 stored = decode(value: task[:results])
                 # A mixed-version pair can still prove the grade. Require exact
                 # agreement on origin as well before considering independent use.
-                next unless stored && stored.except(:origin_status) == row[:grade].except(:origin_status)
+                next unless stored
 
-                row.merge(matching_origin: stored == row[:grade])
+                # Historical receipts may omit paths that the collector supplied.
+                # Preserve that omission instead of inventing scope on a reread.
+                grade = stored.key?(:changed_paths) ? row[:grade] : row[:grade].except(:changed_paths)
+                next unless stored.except(:origin_status) == grade.except(:origin_status)
+
+                row.merge(grade: grade, matching_origin: stored == grade)
               end
               rows.uniq! { |row| row[:grade][:event_id] }
               # Backfill can arrive in reverse chronological order.

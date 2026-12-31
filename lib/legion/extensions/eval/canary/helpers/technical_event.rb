@@ -19,10 +19,7 @@ module Legion
             SENSITIVE_PATH = %r{(?:\A|[._/-])(?:env|git|ssh|netrc|npmrc|pypirc|id_rsa|id_ed25519|credentials?|secrets?|
                               passwords?|tokens?|api[_-]?keys?|private[_-]?keys?|pem|p12|pfx|key)(?:[._/-]|\z)|
                               gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16}}ix
-            SELF_WORK_PATH = %r{(?<![a-z0-9])(?:gaia|agentic|mind[-_]?growth|synapse|coldstart|lex[-_](?:tick|extinction|mesh|privatecore)|
-                              technical[-_]?(?:events|canary)|auto[-_]?generated|bot[-_]?generated)(?![a-z0-9])|
-                              \A(?:trial|canary|autofix)(?:\z|[-_/])}ix
-            private_constant :SENSITIVE_PATH, :SELF_WORK_PATH
+            private_constant :SENSITIVE_PATH
 
             def evaluate(repository:, events:, title_bytes:, **)
               return unless repository.is_a?(String) && repository.match?(%r{\A[\w.-]+/[\w.-]+\z})
@@ -100,7 +97,7 @@ module Legion
               return false unless path.is_a?(String) && path.bytesize.between?(1, 256) && path.ascii_only?
               return false unless path.match?(%r{\A[\w.-]+(?:/[\w.-]+)*\z}) && !path.match?(%r{(?:\A|/)\.{1,2}(?:/|\z)})
 
-              !path.match?(SENSITIVE_PATH) && !path.match?(SELF_WORK_PATH)
+              !path.match?(SENSITIVE_PATH)
             end
 
             def measure(event:)

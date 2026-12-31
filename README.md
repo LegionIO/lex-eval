@@ -43,10 +43,16 @@ This API does not change `review_generated`, create owner approval, publish a
 product, or establish the separate authenticated blind-comparison contract.
 
 An exact `review_models` pin contains `provider`, `instance`, `model`,
-`max_tokens` and `maximum_attempts: 1`. It dispatches that provider directly,
-including non-vLLM providers; incomplete pins and automatic model aliases fail
-closed rather than selecting another reviewer. The enrolling owner remains
-responsible for checking observed route metadata against its frozen trial policy.
+`max_tokens` and `maximum_attempts: 1`. Eval forwards these constraints through
+Legion LLM, including for non-vLLM providers; incomplete pins and automatic model
+aliases fail closed rather than selecting another reviewer. The enrolling owner
+must qualify the native producer and check observed route metadata against its
+frozen trial policy; the published-core limitation below keeps unsupported trials
+held.
+Ordinary provider/model selections also retain their declared slots through Legion
+LLM. An unavailable reviewer remains a failed panel member; Eval does not replace
+it with another provider or an unconstrained request. CI uses published Exec 0.1.25
+or later for the existing execution operations.
 
 
 ## Native blind check comparisons
@@ -654,9 +660,25 @@ Eval never loads the submitted source or invokes any selected operation.
 The operator remains responsible for authentic observations and a
 representative independent check.
 
+Screened technical-change paths retain their complete structural projection regardless
+of the component name. Eval consumes the collector's provenance and removes path
+metadata on a real provenance downgrade; path spelling does not change CI grades.
+
+The existing implicit fixture comparison and candidate environment aliases remain
+for current consumers. Their replacement belongs to the later consumer migration;
+this maintenance release adds no managed assessment endpoint or schema.
+
+Pinned review qualification also depends on the actual Legion LLM contract.
+Published core LLM 0.16.41 forwards structured helper options, but its request
+normalizer does not enforce the instance/maximum-attempt pins and its structured
+result omits serving metadata. Its ordinary `valid`/`data` grades remain usable;
+it does not qualify a pinned one-attempt trial. Keep that operation held until
+its native producer contract is published, loaded and independently verified.
+No version constant or requested option establishes observed enforcement.
+
 ## Development
 
-The development bundle uses a sibling Exec checkout when available, or the published gem otherwise. CI stages Exec 0.1.19 at the same immutable revision for tests and dependency audit. Candidate execution requires the native macOS seatbelt runtime. Linux runs verify that unavailable isolation refuses execution, and the macOS matrix runs the full suite with the real boundary.
+The development bundle uses a sibling Exec checkout when available, or the published gem otherwise. CI resolves published Exec 0.1.25 or later for tests and dependency audit, including the native macOS matrix. Candidate execution requires the native macOS seatbelt runtime. Linux runs verify that unavailable isolation refuses execution, and the macOS matrix runs the full suite with the real boundary.
 
 ```bash
 bundle install

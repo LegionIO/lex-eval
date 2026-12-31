@@ -9,9 +9,6 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
-    with:
-      companion-gems: &exec-companion >-
-        {"lex-exec":{"repository":"LegionIO/lex-exec","ref":"0ad529de45f873f99b51c065a7cc6b389419b434"}}
 
   native-isolation:
     name: Native isolation (Ruby ${{ matrix.ruby }})
@@ -23,10 +20,6 @@ jobs:
         ruby: ['3.4', '4.0']
     steps:
       - uses: actions/checkout@v4
-      - name: Check out execution companion
-        uses: LegionIO/.github/actions/companion-gems@ef14bb68db4bc530509f5c31b1de364a5575a16b
-        with:
-          repositories: *exec-companion
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
@@ -50,8 +43,6 @@ jobs:
 
   security:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
-    with:
-      companion-gems: *exec-companion
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main

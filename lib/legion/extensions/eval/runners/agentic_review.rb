@@ -41,7 +41,7 @@ module Legion
             return failed_review(reason: 'LLM unavailable') unless llm_connected?
 
             prompt = build_review_message(review_prompt || default_review_prompt, input, output)
-            log.unknown "action=gaia_llm_call source=lex-eval operation=agentic_review api=structured input_bytes=#{prompt.bytesize}"
+            log.info "action=llm_call source=lex-eval operation=agentic_review api=structured input_bytes=#{prompt.bytesize}"
             request = {
               messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
               intent: { capability: :reasoning }, model: model, provider: provider, instance: instance,

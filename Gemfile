@@ -14,6 +14,6 @@ group :development do
   if File.directory?(exec_path) && File.file?(File.join(exec_path, 'lex-exec.gemspec'))
     gem 'lex-exec', path: exec_path
   else
-    gem 'lex-exec', '>= 0.1.19'
+    gem 'lex-exec', '>= 0.1.25'
   end
 end

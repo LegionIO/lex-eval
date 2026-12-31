@@ -67,8 +67,8 @@ module Legion
             # Stage 4: LLM review (optional)
             if validation && validation[:llm_review]
               review_context = measured_review_context(context: context, stages: stages)
-              stages[:llm_review] = review_panel(code: code, context: review_context, count: review_k || validation[:review_k],
-                                                 models: review_models || validation[:review_models])
+              stages[:llm_review] = review_panel(code: code, context: review_context, count: review_k.nil? ? validation[:review_k] : review_k,
+                                                 models: review_models.nil? ? validation[:review_models] : review_models)
               issues.concat(stages[:llm_review][:issues])
             end
 
@@ -137,9 +137,11 @@ module Legion
           end
 
           def review_panel(code:, context:, count:, models:)
-            if count && !(count.is_a?(Integer) && count.positive?)
+            unless count.nil? || (count.is_a?(Integer) && count.positive?)
               return { passed: false, recommendation: 'reject', confidence: 0.0, issues: ['review_k must be a positive integer'] }
             end
+
+            return unavailable_review(reason: 'review_models must be an array of route hashes') unless models.nil? || (models.is_a?(Array) && models.all?(Hash))
 
             route, route_error = pinned_review_route(models: models)
             return unavailable_review(reason: route_error) if route_error
@@ -204,28 +206,10 @@ module Legion
             { passed: false, recommendation: 'reject', confidence: 0.0, error: reason, issues: [reason] }
           end
 
-          def provider_available?(provider_sym)
-            Legion::Settings.dig(:llm, :providers, provider_sym, :enabled) == true
-          end
-
           def build_model_assignments(count, models)
             return Array.new(count) { nil } if models.nil? || models.empty?
 
-            available = models.select do |spec|
-              next false unless spec.is_a?(Hash)
-
-              provider_sym = spec[:provider]&.to_sym
-              if provider_sym && !provider_available?(provider_sym)
-                log.warn("review provider #{provider_sym} not available, skipping")
-                false
-              else
-                true
-              end
-            end
-
-            return Array.new(count) { nil } if available.empty?
-
-            Array.new(count) { |i| available[i % available.size] }
+            Array.new(count) { |i| models[i % models.size] }
           end
 
           def adversarial_llm_review(code, context, count:, models: [])
@@ -298,7 +282,7 @@ module Legion
           def llm_review(code, context, model_spec: nil)
             normalized = model_spec&.transform_keys { |key| key.respond_to?(:to_sym) ? key.to_sym : key }
             route = normalized&.slice(:instance, :max_tokens, :maximum_attempts) || {}
-            if normalized
+            if normalized && pinned_route_spec?(normalized)
               _route, route_error = pinned_review_route(models: [normalized])
               return unavailable_review(reason: route_error) if route_error
             end

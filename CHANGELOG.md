@@ -1,9 +1,17 @@
+# Changelog
+
+## [0.3.51] - 2026-12-31
+
+### Fixed
+- Preserve declared review routes through Legion LLM and report unavailable panel members without substituting another provider; reject malformed route sets before inference.
+- Qualify CI and native-isolation checks against published Exec 0.1.25 instead of a stale companion revision.
+- Preserve complete screened technical paths regardless of component names while retaining source provenance, structural checks and existing required-check grades. Historical pathless receipts remain readable without reconstructing paths or rewriting their bytes.
+- Use native settings defaults and exception reporting, explicit extension constant and require paths, and generic inference log labels. Preserve schema-1 comparison records and current local client contracts.
+
 ## [0.3.50] - 2026-12-28
 
 ### Fixed
 - Classify failed native examples by exception provenance: only proven expectation failures (`RSpec::Expectations::ExpectationNotMetError`) produce assessed behavioral results. Non-expectation exceptions (infrastructure errors, unavailable isolation, missing verification data) yield unassessed vectors rather than scored losses. Legacy all-passing evidence without the provenance key remains valid; legacy failed evidence without provenance is conservatively unassessed.
-
-# Changelog
 
 ## [0.3.49] - 2026-12-28
 

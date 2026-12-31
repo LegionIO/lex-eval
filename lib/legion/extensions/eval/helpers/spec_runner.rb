@@ -26,7 +26,7 @@ module Legion
             BatchVerifier.new(sealed_data: sealed_data)
           end
 
-          def self.for_inert_snapshot(source_snapshot:)
+          def self.for_inert_snapshot(source_snapshot:, **)
             InertSnapshot.new(source_snapshot: source_snapshot)
           end
 
@@ -205,8 +205,8 @@ module Legion
 
           # Preserve the canonical loader and setup as evidence only. RSpec adds
           # ./lib to its load path even without -I, so stage outside that tree.
-          class InertSnapshot < SpecRunner
-            def initialize(source_snapshot:)
+          class InertSnapshot < Legion::Extensions::Eval::Helpers::SpecRunner
+            def initialize(source_snapshot:, **)
               super(evidence: true)
               @snapshot = Legion::Extensions::Eval::Helpers::SourceSnapshot.new(snapshot: source_snapshot)
               @target_path = source_snapshot.fetch(:target_path).to_s.dup.freeze
@@ -245,7 +245,7 @@ module Legion
 
           # The admitted batch verifier keeps candidate bytes inert and stages
           # only the separately pinned input for trusted checks.
-          class BatchVerifier < SpecRunner
+          class BatchVerifier < Legion::Extensions::Eval::Helpers::SpecRunner
             def initialize(sealed_data:, **)
               super(evidence: true)
               return if sealed_data.nil?

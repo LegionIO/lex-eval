@@ -8,11 +8,11 @@ module Legion
   module Extensions
     module Eval
       class Client
-        include Runners::Evaluation
-        include Runners::Annotation
-        include Runners::AgenticReview
-        include Runners::Online
-        include Runners::CodeReview
+        include Legion::Extensions::Eval::Runners::Evaluation
+        include Legion::Extensions::Eval::Runners::Annotation
+        include Legion::Extensions::Eval::Runners::AgenticReview
+        include Legion::Extensions::Eval::Runners::Online
+        include Legion::Extensions::Eval::Runners::CodeReview
 
         def initialize(db: nil, public_interface: nil, **opts)
           @db = db

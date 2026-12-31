@@ -212,7 +212,6 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         before do
-          allow(described_class).to receive(:provider_available?).and_return(true)
           allow(described_class).to receive(:llm_review).and_return(
             { confidence: 0.8, issues: [], passed: true }
           )
@@ -251,28 +250,29 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         before do
-          allow(described_class).to receive(:provider_available?).with(:bedrock).and_return(true)
-          allow(described_class).to receive(:provider_available?).with(:openai).and_return(false)
           allow(described_class).to receive(:llm_review).and_return(
             { confidence: 0.8, issues: [], passed: true }
           )
         end
 
-        it 'skips unavailable providers and cycles remaining available ones' do
+        it 'retains every requested route and rejects an unavailable panel member' do
           specs_received = []
           allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
             specs_received << model_spec
-            { confidence: 0.8, issues: [], passed: true }
+            if model_spec[:provider] == :openai
+              { confidence: 0.0, issues: ['route unavailable'], passed: false, recommendation: 'reject', error: 'route unavailable' }
+            else
+              { confidence: 0.8, issues: [], passed: true, recommendation: 'approve' }
+            end
           end
 
           result = described_class.review_generated(
             code: 'puts 1', spec_code: '', context: {},
             review_k: 3, review_models: models
           )
-          # openai skipped — all 3 slots use bedrock
+          expect(result).to include(passed: false, verdict: 'reject')
           expect(result[:stages][:llm_review][:k]).to eq(3)
-          expect(specs_received.map { |s| s&.dig(:provider) }).to all(eq(:bedrock))
-          expect(specs_received.map { |s| s&.dig(:provider) }).not_to include(:openai)
+          expect(specs_received.map { |spec| spec[:provider] }).to eq(%i[bedrock openai bedrock])
         end
       end
 
@@ -281,7 +281,6 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
             { llm_review: true, syntax_check: false, review_k: 2, review_models: [{ provider: :bedrock, model: 'claude-sonnet' }] }
           )
-          allow(described_class).to receive(:provider_available?).with(:bedrock).and_return(true)
 
           specs_received = []
           allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
@@ -317,37 +316,27 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           ]
         end
 
-        it 'uses the first available model when the first entry is disabled' do
-          allow(described_class).to receive(:provider_available?).with(:azure).and_return(false)
-          allow(described_class).to receive(:provider_available?).with(:bedrock).and_return(true)
-
-          spec_received = nil
-          allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
-            spec_received = model_spec
-            { confidence: 0.8, issues: [], passed: true }
-          end
-
-          described_class.review_generated(
-            code: 'puts 1', spec_code: '', context: {},
-            review_k: 1, review_models: models
+        it 'preserves an ordinary requested route through Legion LLM without a replacement call' do
+          reviewer = Legion::Extensions::Eval::Runners::AgenticReview
+          allow(reviewer).to receive(:review_output).and_return(
+            { confidence: 0.0, recommendation: 'reject', issues: ['route unavailable'], explanation: 'route unavailable', error: 'route unavailable' }
           )
-          expect(spec_received&.dig(:provider)).to eq(:bedrock)
+          result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_k: 1, review_models: models)
+
+          expect(result).to include(passed: false, verdict: 'reject')
+          expect(reviewer).to have_received(:review_output).once.with(hash_including(provider: :azure, model: 'gpt-4o'))
         end
 
-        it 'falls back to nil model_spec when all providers are unavailable' do
-          allow(described_class).to receive(:provider_available?).and_return(false)
-
-          spec_received = :unset
-          allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
-            spec_received = model_spec
-            { confidence: 0.8, issues: [], passed: true }
+        it 'refuses malformed route sets before calling a reviewer' do
+          expect(described_class).not_to receive(:llm_review)
+          [false, true, 'reviewer', [nil]].each do |routes|
+            result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_k: 1, review_models: routes)
+            expect(result).to include(passed: false, verdict: 'reject')
           end
-
-          described_class.review_generated(
-            code: 'puts 1', spec_code: '', context: {},
-            review_k: 1, review_models: models
-          )
-          expect(spec_received).to be_nil
+          [false, 0, -1, '2'].each do |count|
+            result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_k: count, review_models: models)
+            expect(result).to include(passed: false, verdict: 'reject')
+          end
         end
       end
 

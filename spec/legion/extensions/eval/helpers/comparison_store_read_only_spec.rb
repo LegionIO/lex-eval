@@ -33,6 +33,17 @@ RSpec.describe Legion::Extensions::Eval::Helpers::ComparisonStore, '.read_only' 
     expect(Dir.children(root).sort).to eq(%w[.authentication-key plan.json])
   end
 
+  it 'uses the configured native record bound unless the caller supplies a bound' do
+    create_record
+    Legion::Settings.with_overlay(extensions: { eval: { comparison: { record_bytes: 32 } } }) do
+      expect { described_class.read_only(root: root).read(name: 'plan.json') }
+        .to raise_error(Legion::Extensions::Eval::Helpers::CheckComparisonError) { |error|
+          expect(error.reason).to eq('comparison_record_too_large')
+        }
+      expect(described_class.read_only(root: root, bytes: 1_048_576).read(name: 'plan.json')[:payload][:status]).to eq('sealed')
+    end
+  end
+
   it 'rejects a missing root without creating files' do
     missing = File.join(@directory, 'missing')
 

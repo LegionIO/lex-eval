@@ -134,12 +134,13 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::TechnicalEvent do
       end
     end
 
-    it 'rejects self-work paths' do
-      self_work = %w[lib/gaia/core.rb extensions/mind_growth/runner.rb lib/synapse/client.rb lex-tick/main.rb
-                     technical_events/feed.rb trial/setup.rb canary/runner.rb autofix-patch.rb]
-      self_work.each do |path|
-        expect(grade(origin_status: 'screened', changed_paths: [path])).not_to have_key(:changed_paths),
-                                                                               "expected #{path.inspect} to be rejected as self-work"
+    it 'preserves screened paths regardless of component names without changing the grade' do
+      paths = %w[lib/example/core.rb lib/gaia/core.rb extensions/mind_growth/runner.rb lib/synapse/client.rb
+                 lex-tick/main.rb technical_events/feed.rb trial/setup.rb canary/runner.rb autofix-patch.rb]
+      baseline = grade(origin_status: 'screened')
+      paths.each do |path|
+        result = grade(origin_status: 'screened', changed_paths: [path])
+        expect(result).to eq(baseline.merge(changed_paths: [path]))
       end
     end
 
