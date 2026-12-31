@@ -42,33 +42,37 @@ temporary files and a private HOME are not an OS sandbox for arbitrary code.
 This API does not change `review_generated`, create owner approval, publish a
 product, or establish the separate authenticated blind-comparison contract.
 
-A controlled `review_models` pin contains `provider`, `instance`, `model`,
-`max_tokens` and `maximum_attempts: 1`. The current public review operation has no
-qualified native enforcement contract for that variant. It validates the request,
-then returns a failed review stage with `status: :unsupported` and
-`error: 'native_review_controls_unsupported'` before invoking specs or Legion LLM.
-Explicit requirements remain unsupported even when the optional LLM stage is disabled. Requested
-pins are never returned as observed enforcement.
+A logical `review_models` pin contains `provider`, `instance`, `model`,
+`max_tokens` and `maximum_attempts: 1`. The optional native producer must implement
+the complete logical review API (Legion LLM 0.16.91 or later, qualified through
+the native pipeline). Published core 0.16.41 remains unsupported for mandatory
+pins; ordinary grading and metadata-only requests still work.
 
-`AgenticReview.review_output` likewise refuses unsupported demanded `instance` or
-`maximum_attempts` guarantees before checking the service or dispatching inference.
-Escalation and experiment entry points preserve that refusal without an alternate
-review, comparison or escalation action. No version guess, operator switch or
-requested option waives the unsupported result.
+Bounded review requires the existing native structured-output policy to already
+have `retry_on_parse_failure: false` and `max_retries: 0`. Eval retains that
+thread-scoped policy through the synchronous `llm_structured` call, so a later
+global configuration change cannot start a fresh JSON repair request. It does
+not alter provider transport retries. One logical Router attempt does not mean
+one physical HTTP submission, and this API does not qualify a physical trial.
 
-`include_metadata: true` is an ordinary optional native response option, not a
-demanded routing or attempt guarantee. Eval forwards it through ordinary review,
-escalation and experiment calls; CodeReview requests the same optional receipts.
-Only metadata actually returned by the producer is preserved. Older producers can
-omit it while returning an ordinary grade; missing evidence cannot qualify a
-controlled trial, and requesting metadata does not prove enforcement.
+The actual outer native receipt must identify the request, selected route,
+complete terminal stop, token usage and requested/effective output ceiling.
+Missing or mismatched facts remain unassessed with no fallback or reroll.
+Requested pins and model-generated receipt/control fields are never execution
+evidence. Existing immutable records keep their original identities and outcomes.
 
-Ordinary provider/model reviews and unpinned structured grades remain available
-through Legion LLM. An unavailable reviewer remains a failed panel member; Eval
-does not replace it with another provider or an unconstrained request. Only declared review fields and metadata actually returned by the producer are
-returned; model-generated routing, control or receipt claims are discarded.
-Producer metadata alone does not establish a restricted-attempt guarantee. CI uses published Exec 0.1.25 or later for the
-existing execution operations.
+`include_metadata: true` remains an ordinary optional response option through
+review, escalation and experiment calls. CodeReview requests native receipts;
+only metadata actually returned by the producer is preserved. Older producers
+can omit it while returning an ordinary grade. Controlled requests cannot obtain
+a passing result by disabling the LLM stage. Direct CodeReview control aliases
+remain unsupported; use its existing `review_models` interface.
+
+The released-core suite uses core 0.16.41. A separate native CI companion pins
+the genuine #238 implementation and substitutes only the final provider HTTP
+adapter: Request, Router, Selection, provider translation and terminal metadata
+remain native. Runtime installation adds no mandatory LLM or provider dependency.
+
 
 
 ## Native blind check comparisons
@@ -688,9 +692,9 @@ Pinned review qualification also depends on the actual Legion LLM contract.
 Published core LLM 0.16.41 forwards structured helper options, but its request
 normalizer does not enforce the instance/maximum-attempt pins and its structured
 result omits serving metadata. Its ordinary `valid`/`data` grades remain usable;
-it does not qualify a pinned one-attempt trial. The current public operation
-refuses those controlled requests before inference. Supporting them requires a
-qualified native enforcement and evidence contract at the producer and consumer.
+it does not qualify a pinned logical review. Such calls remain refused on the
+legacy producer; compatible qualified native producers can use the logical
+contract above. This establishes no physical-submission or fleet guarantee.
 Existing stored grades and receipts are preserved as historical evidence; this
 change neither regrades them nor turns requested controls into execution proof.
 

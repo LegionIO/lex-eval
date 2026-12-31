@@ -109,12 +109,19 @@ module Legion
             models = review_models
             models = validation[:review_models] if models.nil? && validation && validation[:llm_review]
             route, route_error = pinned_review_route(models: models)
-            controlled = route || !extra[:instance].nil? || !extra[:maximum_attempts].nil?
+            direct = !extra[:instance].nil? || !extra[:maximum_attempts].nil?
+            controlled = route || direct
+            return if route && !route_error && !direct && native_logical_review_enabled?(validation: validation)
             return unless route_error || controlled
 
             stage = unavailable_review(reason: route_error || 'native_review_controls_unsupported')
             stage[:status] = :unsupported if controlled
             stage
+          end
+
+          def native_logical_review_enabled?(validation:)
+            validation && validation[:llm_review] && Legion::Extensions::Eval::Helpers::NativeReview.available? &&
+              Legion::Extensions::Eval::Helpers::NativeReview.retry_bound?
           end
 
           def review_project_file(code:, context:, runner:)
@@ -304,16 +311,17 @@ module Legion
               _route, route_error = pinned_review_route(models: [normalized])
               return unavailable_review(reason: route_error) if route_error
 
-              return unavailable_review(reason: 'native_review_controls_unsupported').merge(status: :unsupported)
             end
 
+            controls = normalized ? normalized.slice(:instance, :max_tokens, :maximum_attempts) : {}
             result = Legion::Extensions::Eval::Runners::AgenticReview.review_output(
               input:            context,
               output:           code,
               review_prompt:    'Review this generated Ruby code for correctness, safety, and Legion conventions.',
               model:            normalized&.dig(:model),
               provider:         normalized&.dig(:provider),
-              include_metadata: true
+              include_metadata: true,
+              **controls
             )
 
             threshold = Legion::Extensions::Eval.settings[:review][:minimum_confidence]

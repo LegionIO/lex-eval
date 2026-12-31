@@ -358,6 +358,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         it 'refuses controlled routes before dispatch and never echoes requested enforcement' do
+          hide_const('Legion::LLM::Helper')
           [pinned_route, pinned_route.merge(provider: :ollama, instance: 'separate-trial')].each do |route|
             result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_models: [route])
 
@@ -386,6 +387,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         it 'also refuses a controlled route supplied by existing validation settings' do
+          hide_const('Legion::LLM::Helper')
           allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
             { llm_review: true, syntax_check: false, review_models: [pinned_route] }
           )
