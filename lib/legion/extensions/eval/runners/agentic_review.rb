@@ -2,6 +2,7 @@
 
 require 'legion/logging'
 require 'legion/extensions/eval/settings'
+require 'legion/extensions/eval/helpers/native_review'
 
 module Legion
   module Extensions
@@ -30,9 +31,8 @@ module Legion
           }.freeze
 
           def review_output(input:, output:, review_prompt: nil, model: nil, provider: nil, **options)
-            # This operation has no qualified native contract for these guarantees.
-            # Do not dispatch a model call to discover whether they were enforced.
-            unless options[:instance].nil? && options[:maximum_attempts].nil?
+            controlled = !options[:instance].nil? || !options[:maximum_attempts].nil?
+            if controlled && !Legion::Extensions::Eval::Helpers::NativeReview.available?
               return failed_review(reason: 'native_review_controls_unsupported').merge(status: :unsupported)
             end
 
@@ -43,17 +43,29 @@ module Legion
             extend Legion::LLM::Helper unless is_a?(Legion::LLM::Helper)
             return failed_review(reason: 'LLM unavailable') unless llm_connected?
 
+            if options[:maximum_attempts] && !Legion::Extensions::Eval::Helpers::NativeReview.retry_bound?
+              return failed_review(reason: 'native_review_retry_policy_unsupported').merge(status: :unsupported)
+            end
+
             prompt = build_review_message(review_prompt || default_review_prompt, input, output)
             log.info "action=llm_call source=lex-eval operation=agentic_review api=structured input_bytes=#{prompt.bytesize}"
             request = {
               messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
               intent: { capability: :reasoning }, model: model, provider: provider,
-              max_tokens: max_tokens, include_metadata: options[:include_metadata] == true,
+              instance: options[:instance], maximum_attempts: options[:maximum_attempts],
+              max_tokens: max_tokens, include_metadata: controlled || options[:include_metadata] == true,
               tools: [], tool_choice: { mode: :none }, debate: false,
               caller: { extension: 'lex-eval', operation: 'agentic_review',
                         requested_by: { type: :service, identity: 'eval', credential: :internal } }
             }
-            parse_review_result(result: llm_structured(**request))
+            review = parse_review_result(result: dispatch_review(request: request, bounded: !options[:maximum_attempts].nil?))
+            if controlled && !review[:error] && !Legion::Extensions::Eval::Helpers::NativeReview.receipt_valid?(
+              metadata: review[:metadata], provider: provider, instance: options[:instance], model: model, max_tokens: max_tokens
+            )
+              return failed_review(reason: 'native_review_receipt_unverified', metadata: review[:metadata]).merge(status: :unassessed)
+            end
+
+            review
           rescue NameError, TypeError, ArgumentError, FrozenError => e
             raise e
           rescue StandardError => e
@@ -102,6 +114,14 @@ module Legion
           end
 
           private
+
+          def dispatch_review(request:, bounded:)
+            return llm_structured(**request) unless bounded
+
+            Legion::Settings.with_overlay(llm: { structured_output: { retry_on_parse_failure: false, max_retries: 0 } }) do
+              llm_structured(**request)
+            end
+          end
 
           def parse_review_result(result:)
             metadata = result.is_a?(Hash) && result[:metadata].is_a?(Hash) ? result[:metadata] : nil

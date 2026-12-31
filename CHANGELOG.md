@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.54] - 2026-12-31
+
+### Fixed
+- Support the qualified native logical review contract through Legion LLM's existing helper, exact route/Router attempt controls and genuine terminal metadata. Legacy producers remain unsupported for mandatory pins; ordinary and metadata-only calls retain their contracts.
+- Bind an already-disabled native structured repair policy through the synchronous restricted call, validate actual terminal route/stop/usage/output ceilings, and keep missing or mismatched evidence unassessed without retry or substitution. This establishes no physical HTTP submission guarantee.
+
 ## [0.3.53] - 2026-12-31
 
 ### Fixed

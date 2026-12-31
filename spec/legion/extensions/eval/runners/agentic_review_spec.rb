@@ -71,6 +71,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(result[:explanation]).to include('JSON parse failed')
     end
     it 'refuses unsupported guarantees before checking the service or making any model request' do
+      hide_const('Legion::LLM::Helper')
       expect(Legion::LLM).not_to receive(:started?)
       [{ instance: 'review-instance' }, { maximum_attempts: 1 }, { instance: 'review-instance', include_metadata: true },
        { maximum_attempts: 1, include_metadata: true }].each do |controls|
@@ -110,6 +111,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
   describe '#review_with_escalation' do
     it 'preserves an unsupported control instead of dropping it or escalating another review' do
+      hide_const('Legion::LLM::Helper')
       expect(Legion::LLM).not_to receive(:structured)
       result = host.review_with_escalation(input: 'q', output: 'a', instance: 'review-instance', include_metadata: true)
       expect(result).to include(status: :unsupported, recommendation: 'reject')
@@ -184,6 +186,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
   describe '#review_experiment' do
     it 'keeps a restricted attempt unsupported without comparing or dispatching either output' do
+      hide_const('Legion::LLM::Helper')
       expect(Legion::LLM).not_to receive(:structured)
       result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', maximum_attempts: 1, include_metadata: true)
       expect(result).to include(reviewed: false, status: :unsupported, reason: a_string_including('native_review_controls_unsupported'))
