@@ -1,28 +1,29 @@
 # frozen_string_literal: true
 
-require_relative 'eval/version'
-require_relative 'eval/evaluators/base'
-require_relative 'eval/evaluators/llm_judge'
-require_relative 'eval/evaluators/code_evaluator'
-require_relative 'eval/evaluators/security_evaluator'
-require_relative 'eval/helpers/template_loader'
-require_relative 'eval/helpers/annotation_schema'
-require_relative 'eval/helpers/guardrails'
-require_relative 'eval/runners/evaluation'
-require_relative 'eval/runners/annotation'
-require_relative 'eval/runners/agentic_review'
-require_relative 'eval/runners/online'
-require_relative 'eval/runners/code_review'
-require_relative 'eval/client'
+require 'legion/extensions/eval/version'
+require 'legion/extensions/eval/evaluators/base'
+require 'legion/extensions/eval/evaluators/llm_judge'
+require 'legion/extensions/eval/evaluators/code_evaluator'
+require 'legion/extensions/eval/evaluators/security_evaluator'
+require 'legion/extensions/eval/helpers/template_loader'
+require 'legion/extensions/eval/helpers/annotation_schema'
+require 'legion/extensions/eval/helpers/guardrails'
+require 'legion/extensions/eval/runners/evaluation'
+require 'legion/extensions/eval/runners/annotation'
+require 'legion/extensions/eval/runners/agentic_review'
+require 'legion/extensions/eval/runners/online'
+require 'legion/extensions/eval/runners/code_review'
+require 'legion/extensions/eval/canary'
+require 'legion/extensions/eval/client'
 
 if defined?(Legion::Transport::Exchange)
-  require_relative 'eval/transport/exchanges/codegen'
-  require_relative 'eval/transport/queues/code_review'
-  require_relative 'eval/transport/messages/code_review_requested'
-  require_relative 'eval/transport/messages/code_review_completed'
+  require 'legion/extensions/eval/transport/exchanges/codegen'
+  require 'legion/extensions/eval/transport/queues/code_review'
+  require 'legion/extensions/eval/transport/messages/code_review_requested'
+  require 'legion/extensions/eval/transport/messages/code_review_completed'
 end
 
-require_relative 'eval/actors/code_review_subscriber'
+require 'legion/extensions/eval/actors/code_review_subscriber'
 
 module Legion
   module Extensions
@@ -37,6 +38,6 @@ module Legion
 end
 
 if defined?(Legion::LLM::Hooks)
-  require_relative 'eval/helpers/guardrails'
+  require 'legion/extensions/eval/helpers/guardrails'
   Legion::Extensions::Eval::Helpers::Guardrails.register_hooks!
 end

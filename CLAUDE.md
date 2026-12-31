@@ -1,22 +1,11 @@
 # lex-eval
 
-**Level 3 Documentation**
-- **Parent**: `/Users/miverso2/rubymine/legion/extensions-agentic/CLAUDE.md`
-- **Grandparent**: `/Users/miverso2/rubymine/legion/CLAUDE.md`
-
-## What Is This Gem?
-
 LLM output evaluation framework for LegionIO. Provides LLM-as-judge and code-based evaluators for scoring LLM outputs, with per-row pass/fail results and summary statistics.
 
-**Gem**: `lex-eval`
-**Version**: 0.2.5
-**Namespace**: `Legion::Extensions::Eval`
-
-## File Structure
+## Architecture
 
 ```
 lib/legion/extensions/eval/
-  version.rb
   evaluators/
     base.rb            # Base evaluator class with shared interface
     llm_judge.rb       # Uses legion-llm to score against criteria
@@ -24,8 +13,6 @@ lib/legion/extensions/eval/
   runners/
     evaluation.rb      # run_evaluation, list_evaluators
   client.rb
-spec/
-  (5 spec files)
 ```
 
 ## Key Design Decisions
@@ -41,11 +28,3 @@ spec/
 ### `Runners::AgenticReview`
 
 - `review_experiment(output_a:, output_b:, **opts)` — A/B experiment comparison. Runs both outputs through `review_output`, compares confidence scores with a 0.05 tie threshold, and returns `{ reviewed: true, winner:, delta:, review_a:, review_b: }`.
-
-## Development
-
-```bash
-bundle install
-bundle exec rspec
-bundle exec rubocop
-```

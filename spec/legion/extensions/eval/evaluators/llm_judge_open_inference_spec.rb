@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'support/structured_review'
 
 RSpec.describe 'LlmJudge OpenInference instrumentation' do
+  include_context 'with a structured reviewer'
+
   let(:config) { { name: 'hallucination', type: :llm_judge, template: 'Evaluate {{output}}', threshold: 0.5 } }
   let(:evaluator) { Legion::Extensions::Eval::Evaluators::LlmJudge.new(name: 'hallucination', config: config) }
 
@@ -17,16 +20,7 @@ RSpec.describe 'LlmJudge OpenInference instrumentation' do
       end
     end)
 
-    stub_const('Legion::LLM', Class.new do
-      def self.structured(**)
-        { score: 0.85, passed: true, explanation: 'Good.', evidence: [] }
-      end
-
-      def self.respond_to_missing?(name, *)
-        name == :structured || super
-      end
-    end)
-    allow(Legion::LLM).to receive(:respond_to?).and_call_original
+    allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: { score: 0.85, passed: true, explanation: 'Good.' } })
   end
 
   it 'wraps evaluate in evaluator_span' do
@@ -34,7 +28,7 @@ RSpec.describe 'LlmJudge OpenInference instrumentation' do
       .with(hash_including(template: 'hallucination'))
       .and_yield(nil)
 
-    evaluator.evaluate(input: 'q', output: 'a')
+    expect(evaluator.evaluate(input: 'q', output: 'a')).to include(score: 0.85, passed: true)
   end
 
   it 'works without OpenInference loaded' do
