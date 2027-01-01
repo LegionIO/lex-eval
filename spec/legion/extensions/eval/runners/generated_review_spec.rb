@@ -8,34 +8,34 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
 
   let(:validation) { { llm_review: true, run_specs: false, quality_gate: { enabled: false } } }
   let(:request) { { code: '# fixture', spec_code: nil, context: { source: :mind_growth }, generation_id: 'trial-1' } }
-  let(:approval) { { valid: true, data: { recommendation: 'approve', confidence: 0.98, explanation: 'Checked.' } } }
-  let(:rejection) { { valid: true, data: { recommendation: 'reject', confidence: 0.99, explanation: 'Fails the review.' } } }
-  let(:revision) { { valid: true, data: { recommendation: 'revise', confidence: 0.98, explanation: 'Needs changes.' } } }
+  let(:approval) { { recommendation: 'approve', confidence: 0.98, explanation: 'Checked.' } }
+  let(:rejection) { { recommendation: 'reject', confidence: 0.99, explanation: 'Fails the review.' } }
+  let(:revision) { { recommendation: 'revise', confidence: 0.98, explanation: 'Needs changes.' } }
+  let(:review_response_data) { approval }
 
   before do
     allow(Legion::Settings).to receive(:dig).and_call_original
     allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(validation)
-    allow(Legion::LLM).to receive(:structured).and_return(approval)
   end
 
   it 'preserves the original response and forwards one real review to the configured model' do
     result = described_class.review_generated(**request, review_models: [{ model: 'configured' }])
     expect(result).to include(passed: true, verdict: 'approve', code: '# fixture', spec_code: nil, generation_id: 'trial-1')
     expect(result.dig(:stages, :llm_review)).to include(passed: true, recommendation: 'approve', model: 'configured', provider: nil)
-    expect(Legion::LLM).to have_received(:structured).once.with(
-      hash_including(model: 'configured', messages: [a_hash_including(content: a_string_including('mind_growth', '# fixture'))])
+    expect(Legion::LLM).to have_received(:chat).once.with(
+      message: a_string_including('mind_growth', '# fixture'), model: 'configured', provider: nil
     )
   end
 
   it 'respects a confident rejection despite passing the earlier checks' do
-    allow(Legion::LLM).to receive(:structured).and_return(rejection)
+    allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: rejection))
     result = described_class.review_generated(**request)
     expect(result).to include(passed: false, verdict: 'reject', issues: ['Fails the review.'])
     expect(result.dig(:stages, :llm_review, :passed)).to be(false)
   end
 
   it 'declines revision requests without changing the original code' do
-    allow(Legion::LLM).to receive(:structured).and_return(revision)
+    allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: revision))
     result = Legion::Extensions::Eval::Client.new.review_generated(**request)
     expect(result).to include(passed: false, verdict: 'revise', code: '# fixture', issues: ['Needs changes.'])
   end
@@ -52,7 +52,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
       .and_return({ passed: false, output: '', errors: 'runner unavailable', exit_code: -1 })
     result = described_class.review_generated(**request, spec_code: '# fixture')
     expect(result).to include(passed: false, verdict: 'revise', issues: ['specs failed: runner unavailable'])
-    expect(Legion::LLM).not_to have_received(:structured)
+    expect(Legion::LLM).not_to have_received(:chat)
   end
 
   it 'reports an unavailable LLM when required' do
@@ -65,7 +65,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
   it 'does not dispatch to a stopped host' do
     allow(Legion::LLM).to receive(:started?).and_return(false)
     expect(described_class.review_generated(**request)).to include(passed: false, verdict: 'reject')
-    expect(Legion::LLM).not_to have_received(:structured)
+    expect(Legion::LLM).not_to have_received(:chat)
   end
 
   it 'skips model review when explicitly disabled' do
@@ -73,7 +73,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
     result = described_class.review_generated(**request)
     expect(result).to include(passed: true, verdict: 'approve')
     expect(result[:stages]).not_to have_key(:llm_review)
-    expect(Legion::LLM).not_to have_received(:structured)
+    expect(Legion::LLM).not_to have_received(:chat)
   end
 
   it 'keeps mandatory standalone checks without creating a host validation profile' do
@@ -81,35 +81,42 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
     result = described_class.review_generated(**request)
     expect(result).to include(passed: true, verdict: 'approve')
     expect(result[:stages].keys).to contain_exactly(:syntax, :security)
-    expect(Legion::LLM).not_to have_received(:structured)
+    expect(Legion::LLM).not_to have_received(:chat)
   end
 
   it 'counts recommendations as votes, including an absolute majority of confident rejections' do
-    allow(Legion::LLM).to receive(:structured).and_return(rejection, approval, rejection)
+    allow(Legion::LLM).to receive(:chat).and_return(
+      typed_review_response(data: rejection), typed_review_response(data: approval), typed_review_response(data: rejection)
+    )
     result = described_class.review_generated(**request, review_k: 3)
     expect(result).to include(passed: false, verdict: 'reject')
     expect(result.dig(:stages, :llm_review)).to include(k: 3, approvals: 1, rejections: 2)
-    expect(Legion::LLM).to have_received(:structured).exactly(3).times
+    expect(Legion::LLM).to have_received(:chat).exactly(3).times
   end
 
   it 'requires a complete panel and a majority to approve' do
-    allow(Legion::LLM).to receive(:structured).and_return(approval, rejection, approval, rejection, approval)
+    allow(Legion::LLM).to receive(:chat).and_return(
+      typed_review_response(data: approval), typed_review_response(data: rejection), typed_review_response(data: approval),
+      typed_review_response(data: rejection), typed_review_response(data: approval)
+    )
     expect(described_class.review_generated(**request, review_k: 2)).to include(passed: false, verdict: 'revise')
     expect(described_class.review_generated(**request, review_k: 3)).to include(passed: true, verdict: 'approve')
-    expect(Legion::LLM).to have_received(:structured).exactly(5).times
+    expect(Legion::LLM).to have_received(:chat).exactly(5).times
   end
 
   it 'keeps an incomplete panel from approving and never substitutes an extra reviewer' do
-    allow(Legion::LLM).to receive(:structured).and_return(approval, { valid: false, error: 'incomplete' }, approval)
+    allow(Legion::LLM).to receive(:chat).and_return(
+      typed_review_response(data: approval), typed_review_response(content: 'incomplete'), typed_review_response(data: approval)
+    )
     result = described_class.review_generated(**request, review_k: 3)
     expect(result).to include(passed: false, verdict: 'reject')
     expect(result[:issues].join).to include('incomplete')
-    expect(Legion::LLM).to have_received(:structured).exactly(3).times
+    expect(Legion::LLM).to have_received(:chat).exactly(3).times
   end
 
   it 'fails an invalid reviewer count without a model request' do
     expect(described_class.review_generated(**request, review_k: 0)).to include(passed: false, verdict: 'reject')
-    expect(Legion::LLM).not_to have_received(:structured)
+    expect(Legion::LLM).not_to have_received(:chat)
   end
 
   it 'does not skip a required Factory quality gate when unavailable' do
@@ -122,7 +129,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
 
   context 'when Factory is installed' do
     let(:quality_gate) { Module.new { def self.score(**); end } }
-    let(:scores) { { completeness: 1.0, correctness: nil, quality: approval[:data][:confidence], security: 1.0 } }
+    let(:scores) { { completeness: 1.0, correctness: nil, quality: approval[:confidence], security: 1.0 } }
 
     before do
       stub_const('Legion::Extensions::Factory::Helpers::QualityGate', quality_gate)
@@ -137,7 +144,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
 
     it 'requests a revision when only the missing spec would have cleared a required threshold' do
       validation.merge!(run_specs: true, quality_gate: { enabled: true, threshold: 0.9 })
-      approval[:data][:confidence] = 0.6
+      approval[:confidence] = 0.6
       expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: nil, quality: 0.6, security: 1.0, threshold: 0.9)
                                              .and_return({ pass: false, aggregate: 0.8769, threshold: 0.9, scores: scores.merge(quality: 0.6) })
       result = described_class.review_generated(**request)
@@ -150,7 +157,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
       expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: nil, quality: nil, security: 1.0)
                                              .and_return({ pass: true, aggregate: 1.0, threshold: 0.8, scores: scores.merge(quality: nil) })
       expect(described_class.review_generated(**request)).to include(passed: true, verdict: 'approve')
-      expect(Legion::LLM).not_to have_received(:structured)
+      expect(Legion::LLM).not_to have_received(:chat)
     end
 
     it 'keeps a passing supplied suite distinct from a missing suite' do
@@ -162,7 +169,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
     end
 
     it 'keeps a zero-confidence review in the score and requires the reviewer to approve' do
-      approval[:data][:confidence] = 0.0
+      approval[:confidence] = 0.0
       validation[:quality_gate] = { enabled: true, threshold: 0.0 }
       expect(quality_gate).to receive(:score).with(completeness: 1.0, correctness: nil, quality: 0.0, security: 1.0, threshold: 0.0)
                                              .and_return({ pass: true, aggregate: 0.6923, threshold: 0.0, scores: scores.merge(quality: 0.0) })

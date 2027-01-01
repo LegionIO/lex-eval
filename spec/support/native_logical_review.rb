@@ -65,7 +65,6 @@ end
 RSpec.shared_context 'with a native logical review producer' do
   let(:native_route) { { provider: 'vllm', instance: 'logical-review', model: 'fixed-model' } }
   let(:native_limit) { 2048 }
-  let(:native_current_contract) { Gem.loaded_specs.fetch('legion-llm').version >= Gem::Version.new('0.16.91') }
 
   around do |example|
     started = Legion::LLM.started?

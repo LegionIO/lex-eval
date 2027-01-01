@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/json'
 require 'legion/extensions/eval/settings'
 require 'legion/extensions/eval/helpers/native_review'
 
@@ -31,36 +32,30 @@ module Legion
           }.freeze
 
           def review_output(input:, output:, review_prompt: nil, model: nil, provider: nil, **options)
-            controlled = !options[:instance].nil? || !options[:maximum_attempts].nil?
+            controlled = !options[:instance].nil?
             if controlled && !Legion::Extensions::Eval::Helpers::NativeReview.available?
               return failed_review(reason: 'native_review_controls_unsupported').merge(status: :unsupported)
             end
 
-            max_tokens = options[:max_tokens]
             # legion-llm is an optional host service and can start after Eval.
-            return failed_review(reason: 'LLM helper unavailable') unless defined?(Legion::LLM::Helper)
+            return failed_review(reason: 'LLM unavailable') unless Legion::Extensions::Eval::Helpers::NativeReview.available?
+            return failed_review(reason: 'LLM unavailable') unless Legion::LLM.started?
+            return failed_review(reason: 'native_review_attempt_bound_unsupported').merge(status: :unsupported) if options[:maximum_attempts]
 
-            extend Legion::LLM::Helper unless is_a?(Legion::LLM::Helper)
-            return failed_review(reason: 'LLM unavailable') unless llm_connected?
-
-            if options[:maximum_attempts] && !Legion::Extensions::Eval::Helpers::NativeReview.retry_bound?
-              return failed_review(reason: 'native_review_retry_policy_unsupported').merge(status: :unsupported)
-            end
-
-            prompt = build_review_message(review_prompt || default_review_prompt, input, output)
-            log.unknown "action=llm_call source=lex-eval operation=agentic_review api=structured input_bytes=#{prompt.bytesize}"
+            prompt = build_strict_review_message(review_prompt || default_review_prompt, input, output)
+            log.unknown "action=llm_call source=lex-eval operation=agentic_review api=chat input_bytes=#{prompt.bytesize}"
             request = {
-              messages: [{ role: 'user', content: prompt }], schema: REVIEW_SCHEMA,
-              intent: { capability: :reasoning }, model: model, provider: provider,
-              instance: options[:instance], maximum_attempts: options[:maximum_attempts],
-              max_tokens: max_tokens, include_metadata: controlled || options[:include_metadata] == true,
-              tools: [], tool_choice: { mode: :none }, debate: false,
-              caller: { extension: 'lex-eval', operation: 'agentic_review',
-                        requested_by: { type: :service, identity: 'eval', credential: :internal } }
+              message:  prompt,
+              model:    model,
+              provider: provider
             }
-            review = parse_review_result(result: dispatch_review(request: request, bounded: !options[:maximum_attempts].nil?))
+            review = parse_review_response(
+              response: dispatch_review(request: request), include_metadata: controlled || options[:include_metadata] == true
+            )
+            return review.merge(status: :unassessed) if controlled && review[:error]
+
             if controlled && !review[:error] && !Legion::Extensions::Eval::Helpers::NativeReview.receipt_valid?(
-              metadata: review[:metadata], provider: provider, instance: options[:instance], model: model, max_tokens: max_tokens
+              metadata: review[:metadata], provider: provider, instance: options[:instance], model: model
             )
               return failed_review(reason: 'native_review_receipt_unverified', metadata: review[:metadata]).merge(status: :unassessed)
             end
@@ -113,29 +108,35 @@ module Legion
             { reviewed: false, reason: "experiment error: #{e.message}" }
           end
 
-          def dispatch_review(request:, bounded:, **)
-            return llm_structured(**request) unless bounded
-
-            Legion::Settings.with_overlay(llm: { structured_output: { retry_on_parse_failure: false, max_retries: 0 } }) do
-              llm_structured(**request)
-            end
+          # Public typed-response contract; the helper API cannot provide this receipt.
+          # rubocop:disable Legion/HelperMigration/DirectLlm
+          def dispatch_review(request:, **)
+            Legion::LLM.chat(**request)
           end
+          # rubocop:enable Legion/HelperMigration/DirectLlm
 
-          def parse_review_result(result:, **)
-            metadata = result.is_a?(Hash) && result[:metadata].is_a?(Hash) ? result[:metadata] : nil
-            return failed_review(reason: 'missing structured response', metadata: metadata) unless result.is_a?(Hash)
-            unless result[:valid] == true && result[:data].is_a?(Hash)
-              return failed_review(reason: "structured output invalid: #{result[:error]}", metadata: metadata)
-            end
-            unless result[:data].keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
-              return failed_review(reason: 'invalid review keys', metadata: metadata)
+          # The review response is deliberately parsed from the public typed chat content.
+          # rubocop:disable Legion/HelperMigration/DirectJson
+          def parse_review_response(response:, include_metadata:, **)
+            unless Legion::Extensions::Eval::Helpers::NativeReview.typed_response?(response: response)
+              return failed_review(reason: 'missing typed LLM response')
             end
 
-            review = result[:data].transform_keys(&:to_sym).slice(*REVIEW_SCHEMA[:properties].keys)
-            review[:metadata] = metadata if metadata
+            metadata = Legion::Extensions::Eval::Helpers::NativeReview.metadata(response: response)
+            content = Legion::Extensions::Eval::Helpers::NativeReview.content(response: response)
+            return failed_review(reason: 'missing review content', metadata: metadata) unless content.is_a?(String)
+
+            data = Legion::JSON.load(content)
+            return failed_review(reason: 'invalid review response', metadata: metadata) unless data.is_a?(Hash)
+            return failed_review(reason: 'invalid review keys', metadata: metadata) unless data.keys.all? { |key| key.is_a?(String) || key.is_a?(Symbol) }
+
+            review = data.transform_keys(&:to_sym).slice(*REVIEW_SCHEMA[:properties].keys)
+            review[:metadata] = metadata if include_metadata
             return failed_review(reason: 'invalid review fields', metadata: metadata) unless valid_review?(review: review)
 
             review
+          rescue Legion::JSON::ParseError => e
+            failed_review(reason: "invalid review JSON: #{e.message}", metadata: metadata)
           end
 
           # A confident rejection is still a rejection. Preserve the signed
@@ -179,6 +180,11 @@ module Legion
           def build_review_message(review_prompt, input, output)
             "#{review_prompt}\n\n---\n\nInput: #{input}\n\nOutput to review: #{output}"
           end
+
+          def build_strict_review_message(review_prompt, input, output)
+            "#{build_review_message(review_prompt, input, output)}\n\nReturn only a JSON object matching this schema:\n#{Legion::JSON.dump(REVIEW_SCHEMA)}"
+          end
+          # rubocop:enable Legion/HelperMigration/DirectJson
 
           def default_review_prompt
             'You are a code and content reviewer. Assess the quality, correctness, and completeness ' \

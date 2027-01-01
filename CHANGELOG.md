@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.59] - 2027-01-01
+
+### Fixed
+- Run logical review through public `Legion::LLM.chat` on released legion-llm 0.16.41 or later, then strictly parse the returned typed response locally.
+- Preserve normal eligible tools and validate only actual request ID, selected route, positive output usage and terminal stop; no helper, output-cap receipt, synthetic metadata or internal caller controls are used.
+- Keep exact review-route mismatches and missing terminal facts unassessed, while accepting legacy cap kwargs without forwarding them as model controls.
+
 ## [0.3.58] - 2027-01-01
 
 ### Added
