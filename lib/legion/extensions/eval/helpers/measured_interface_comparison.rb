@@ -54,9 +54,7 @@ module Legion
             reference unless control_error(baseline: baseline, reviewed: reviewed)
           end
 
-          private
-
-          def measure(files:, original:)
+          def measure(files:, original:, **)
             row = super
             return row unless trusted? && row[:checks][:call_preserved]
 

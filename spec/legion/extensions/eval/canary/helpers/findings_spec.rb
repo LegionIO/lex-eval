@@ -2,30 +2,12 @@
 
 require 'spec_helper'
 require 'legion/extensions/eval/canary/helpers/findings'
-require 'sequel'
+require_relative '../../../../../support/task_store'
 
 RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
   subject(:findings) { described_class.new }
 
-  before(:context) do
-    Sequel.extension :migration
-    @db = Sequel.sqlite
-    @original_db = Sequel::Model.db
-    Sequel::Migrator.run(@db, File.join(Gem.loaded_specs.fetch('legion-data').full_gem_path, 'lib/legion/data/migrations'))
-    Sequel::Model.db = @db
-    %w[extension runner function relationship task].each { |name| require "legion/data/models/#{name}" }
-  end
-
-  after(:context) do
-    Sequel::Model.db = @original_db
-    @db.disconnect
-  end
-
-  around do |example|
-    Legion::Settings.with_overlay(extensions: { eval: { canary: { enabled: true } } }, data: { connected: true, tenant_id: 'local' }) do
-      @db.transaction(rollback: :always, auto_savepoint: true) { example.run }
-    end
-  end
+  include_context 'with the native technical task store'
 
   let(:repository) { 'Example/engine' }
   let(:source) { 'Legion::Extensions::Github::Runners::TechnicalEvents' }
@@ -413,6 +395,171 @@ RSpec.describe Legion::Extensions::Eval::Canary::Helpers::Findings do
     expect(read(limit: -1)).to include(success: false, findings: [])
     Legion::Settings.with_overlay(extensions: { eval: { canary: { history_limit: 0 } } }) do
       expect { read }.to raise_error(ArgumentError, /history_limit/)
+    end
+  end
+
+  context 'an explicitly selected ordinary native chain' do
+    let(:chain) { Legion::Data::Model::Chain.create(name: 'technical-checks') }
+    let(:edge) do
+      Legion::Data::Model::Relationship.create(trigger_id: trigger.id, action_id: action.id, name: 'github.technical.eval',
+                                               chain_id: chain.id, relationship_type: 'chain', allow_new_chains: false)
+    end
+    let(:receipt) { Legion::JSON.load(parent.results) }
+    # These are Tasker's persisted direct-dispatch fields, not a managed entry
+    # binding or a claimed condition/transformation receipt.
+    let(:options) do
+      { relationship_id: edge.id, chain_id: chain.id, function_id: action.id, function: 'evaluate_change',
+        runner_id: action.runner_id, runner_class: target, runner_routing_key: 'lex.eval.canary.runners.technical.evaluate_change',
+        routing_key: 'lex.eval.canary.runners.technical.evaluate_change', args: receipt, results: receipt,
+        function_args: { repository: repository, task_id: parent.id }, parent_id: parent.id, master_id: parent.id, tenant_id: 'local',
+        trigger_function_id: trigger.id, trigger_runner_id: trigger.runner_id, debug: false, depth: 1 }
+    end
+    let(:dispatch) { { message_type: 'dynamic', options: options } }
+    let(:child) do
+      Legion::Data::Model::Task.create(status: 'task.queued', parent_id: parent.id, master_id: parent.id, function_id: action.id,
+                                       tenant_id: 'local', relationship_id: edge.id, task_delay: 0, depth: 1,
+                                       function_args: parent.results, payload: Legion::JSON.dump(dispatch), created: Time.now)
+    end
+    let(:context) { super().merge(chain_id: chain.id, function_id: action.id, master_id: parent.id) }
+
+    before do
+      [[trigger, 'lex.github'], [action, 'lex.eval.canary']].each do |function, exchange|
+        runner = function.runner
+        runner.update(routing_key: "#{exchange}.runners.#{function == trigger ? 'technical_events' : 'technical'}")
+        runner.extension.update(namespace: runner.namespace.partition('::Runners::').first, exchange: exchange)
+      end
+    end
+
+    def saved_rows
+      [Legion::Data::Model::Task, Legion::Data::Model::Relationship, Legion::Data::Model::Chain].map do |model|
+        model.order(:id).all.map(&:values)
+      end
+    end
+
+    def rewrite_dispatch(**changes)
+      payload = Legion::JSON.load(child.payload)
+      payload[:options].merge!(changes)
+      child.update(payload: Legion::JSON.dump(payload))
+    end
+
+    def expect_native_refusal(**overrides)
+      child
+      before = saved_rows
+      expect(assess(**overrides)).to include(success: false, status: 'task.skipped', verified: false)
+      expect(saved_rows).to eq(before)
+    end
+
+    it 'assesses the unchanged ordinary receipt without changing tasks or the graph' do
+      child
+      before = saved_rows
+      result = assess
+      expect(result).to include(status: 'task.completed', verified: true, score: 1.0, task_id: child.id, parent_id: parent.id, relationship_id: edge.id)
+      expect(saved_rows).to eq(before)
+      child.update(status: result[:status], results: Legion::JSON.dump(result))
+      bytes = child.results
+      expect(read[:findings]).to eq([result])
+      expect(child.refresh.results).to eq(bytes)
+    end
+
+    it 'retains the measured failed-check outcome' do
+      events.first[:checks][:failed] = 1
+      expect(assess).to include(success: false, status: 'task.failed', verified: true, score: 0.0)
+    end
+
+    it 'never asks an installed or failing Synapse integration to admit or attach the task' do
+      integration = Module.new do
+        def self.evaluate_relationship(**) = raise('unexpected admission')
+        def self.attach_task(**) = raise('unexpected attachment')
+      end
+      stub_const('Legion::Extensions::Synapse::Integration', integration)
+      expect(assess).to include(status: 'task.completed', verified: true)
+    end
+
+    {
+      'disabled chain'                     => -> { chain.update(active: false) },
+      'missing chain'                      => -> { edge.update(chain_id: nil) },
+      'disabled edge'                      => -> { edge.update(active: false, status: 'inactive') },
+      'open chain selection'               => -> { edge.update(allow_new_chains: true) },
+      'foreign tenant'                     => -> { child.update(tenant_id: 'other') },
+      'foreign parent'                     => -> { parent.update(tenant_id: 'other') },
+      'cancelled parent'                   => -> { parent.update(cancelled_at: Time.now) },
+      'uncommitted parent'                 => -> { parent.update(status: 'task.running') },
+      'failed parent'                      => -> { parent.update(status: 'task.failed') },
+      'departed action'                    => -> { action.update(active: false) },
+      'departed runner'                    => -> { action.runner.update(active: false) },
+      'departed extension'                 => -> { action.runner.extension.update(active: false) },
+      'foreign registration'               => -> { action.runner.extension.update(tenant_id: 'other') },
+      'different endpoint'                 => -> { action.runner.update(namespace: 'Legion::Extensions::Other::Runners::Technical') },
+      'different route'                    => -> { action.runner.update(routing_key: 'lex.other.runners.technical') },
+      'missing saved envelope'             => -> { child.update(payload: nil) },
+      'bare stage options'                 => -> { child.update(payload: Legion::JSON.dump(options)) },
+      'different stored arguments'         => -> { child.update(function_args: '{}') },
+      'different saved chain'              => -> { rewrite_dispatch(chain_id: chain.id + 1) },
+      'different saved tenant'             => -> { rewrite_dispatch(tenant_id: 'other') },
+      'different saved task'               => -> { rewrite_dispatch(task_id: child.id + 1) },
+      'different saved parent'             => -> { rewrite_dispatch(parent_id: parent.id + 1) },
+      'different saved target'             => -> { rewrite_dispatch(function_id: trigger.id) },
+      'different saved source'             => -> { rewrite_dispatch(trigger_function_id: action.id) },
+      'different saved receipt'            => -> { rewrite_dispatch(results: {}) },
+      'changed mapped input'               => -> { rewrite_dispatch(args: receipt.except(:success)) },
+      'changed original input'             => -> { rewrite_dispatch(function_args: {}) },
+      'wrong original invocation identity' => -> { rewrite_dispatch(function_args: { repository: repository, task_id: parent.id + 1 }) },
+      'changed saved rule'                 => -> { edge.update(conditions: '{"all":[]}') },
+      'unreceived condition stage'         => -> { child.update(payload: Legion::JSON.dump(dispatch.merge(message_type: 'subtask'))) }
+    }.each do |label, change|
+      it "refuses #{label} without an effect" do
+        instance_exec(&change)
+        expect_native_refusal
+      end
+    end
+
+    it 'does not treat business arguments or a different native context as chain authority' do
+      expect_native_refusal(context: context.merge(chain_id: chain.id + 1))
+      expect_native_refusal(context: context.except(:chain_id))
+      expect_native_refusal(context: context.merge(master_id: parent.id + 1))
+      expect_native_refusal(events: [events.first.merge(revision: 'c' * 40)])
+    end
+
+    [
+      ['predicate', 'subtask', 'task.subtask.conditioner', '{"all":[{"fact":"results.success","operator":"equal","value":true}]}', nil, nil],
+      ['mapping', 'transform', 'task.subtask.transform', nil, '$.results', 'jsonpath'],
+      ['both stages', 'subtask', 'task.subtask.conditioner', '{"all":[{"fact":"results.success","operator":"equal","value":true}]}', '$.results', 'jsonpath']
+    ].each do |label, type, route, condition, mapping, engine|
+      it "reads the original canonical #{label} after an unchanged native handoff" do
+        edge.update(conditions: condition, transformation: mapping, engine: engine)
+        # The stage owners preserve their original canonical container and rules,
+        # returning this same destination to queued with final args in options.
+        saved = dispatch.merge(message_type: type, options: options.merge(conditions: condition, transformation: mapping, engine: engine, routing_key: route))
+        child.update(payload: Legion::JSON.dump(saved))
+        expect(assess).to include(status: 'task.completed', verified: true, score: 1.0)
+        child.update(status: 'conditioner.queued')
+        expect_native_refusal
+        child.update(status: 'transformer.queued')
+        expect_native_refusal
+      end
+    end
+
+    it 'does not bypass a declared stage with a direct-dispatch snapshot' do
+      condition = '{"all":[{"fact":"results.success","operator":"equal","value":true}]}'
+      edge.update(conditions: condition)
+      rewrite_dispatch(conditions: condition)
+      expect_native_refusal
+    end
+
+    it 'holds managed metadata instead of downgrading to ordinary intake' do
+      child.update(payload: Legion::JSON.dump(dispatch.merge(entry_binding: { chain_id: chain.id })))
+      expect(assess).to include(reason: 'binding_unavailable', verified: false)
+      expect_native_refusal
+      child.update(payload: Legion::JSON.dump(dispatch))
+      expect(assess(context: context.merge(entry_binding: {}))).to include(reason: 'binding_unavailable', verified: false)
+      parent.update(payload: Legion::JSON.dump({ entry_binding: { chain_id: chain.id } }))
+      expect(assess).to include(reason: 'binding_unavailable', verified: false)
+    end
+
+    it 'does not substitute another matching relationship' do
+      Legion::Data::Model::Relationship.create(trigger_id: trigger.id, action_id: action.id, name: 'github.technical.eval',
+                                               chain_id: chain.id, relationship_type: 'chain', allow_new_chains: false)
+      expect_native_refusal
     end
   end
 end

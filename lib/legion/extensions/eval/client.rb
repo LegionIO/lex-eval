@@ -15,7 +15,13 @@ module Legion
         include Legion::Extensions::Eval::Runners::CodeReview
 
         def initialize(db: nil, public_interface: nil, **opts)
-          @db = db
+          unless db.nil?
+            raise ArgumentError,
+                  'Select the original annotation database with Legion::Data::Local.setup(database: path), ' \
+                  'then call AnnotationSchema.create_tables; db: is no longer accepted'
+          end
+
+          @annotation_database = Legion::Data::Local.db_path.dup.freeze if Legion::Extensions::Eval::Helpers::AnnotationSchema.ready?
           @opts = opts
           # The normal caller supplies a specific execution operation, not a trust flag.
           runner = opts[:spec_runner]
@@ -46,6 +52,11 @@ module Legion
           )
         end
 
+        # Constructing a local evaluator is a client API, not a fleet job.
+        def build_evaluator(name, config = {})
+          Legion::Extensions::Eval::Helpers::EvaluatorFactory.new.build(name, config)
+        end
+
         def compare_fixtures(before:, candidate:, reference:, **)
           return @interface_comparison.compare(before: before, candidate: candidate, reference: reference) if @interface_comparison
 
@@ -69,12 +80,22 @@ module Legion
         end
 
         def freeze_check_comparison(plan:, **)
+          return { status: 'unassessed', reason: 'spec_operation_required' } if !@local_spec_runner && (!plan.is_a?(Hash) || plan[:schema_version] != 2)
+
           with_check_comparison { |comparison| comparison.freeze_plan(plan: plan) }
         end
 
         def evaluate_check_vector(plan_id:, arm_id:, case_id:, source:, execution_binding:, **)
+          return { status: 'unassessed', reason: 'spec_operation_required' } unless @local_spec_runner
+
           with_check_comparison do |comparison|
             comparison.evaluate(plan_id: plan_id, arm_id: arm_id, case_id: case_id, source: source, execution_binding: execution_binding)
+          end
+        end
+
+        def evaluate_check_observations(plan_id:, arm_id:, case_id:, observation_refs:, **)
+          with_check_comparison do |comparison|
+            comparison.evaluate_observations(plan_id: plan_id, arm_id: arm_id, case_id: case_id, observation_refs: observation_refs)
           end
         end
 
@@ -96,12 +117,8 @@ module Legion
           )
         end
 
-        private
-
         def with_check_comparison
           require 'legion/extensions/eval/helpers/check_comparison'
-
-          return { status: 'unassessed', reason: 'spec_operation_required' } unless @local_spec_runner
 
           @check_comparison ||= Legion::Extensions::Eval::Helpers::CheckComparison.new(
             root: @opts[:comparison_root], reader: @opts[:execution_reader], evaluator: self

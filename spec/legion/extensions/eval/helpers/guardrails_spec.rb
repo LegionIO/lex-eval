@@ -3,6 +3,8 @@
 require 'spec_helper'
 require 'tmpdir'
 require 'fileutils'
+require 'legion/llm'
+require 'legion/llm/hooks'
 
 RSpec.describe Legion::Extensions::Eval::Helpers::Guardrails do
   let(:guardrails_dir) { Dir.mktmpdir }
@@ -57,39 +59,27 @@ RSpec.describe Legion::Extensions::Eval::Helpers::Guardrails do
 
   describe '.register_hooks!' do
     before do
-      stub_const('Legion::LLM::Hooks', Module.new do
-        @before = []
-        @after = []
-        def self.before_chat(&block) = @before << block
-        def self.after_chat(&block) = @after << block
-        def self.before_hooks = @before
-        def self.after_hooks = @after
-
-        def self.reset!
-          (@before = []
-           @after = [])
-        end
-      end)
-      Legion::LLM::Hooks.reset!
+      allow(Legion::LLM::Hooks).to receive(:before_chat)
+      allow(Legion::LLM::Hooks).to receive(:after_chat)
     end
 
     it 'registers before hooks for before-phase guardrails' do
       guardrails = [{ name: 'test', type: 'pattern', phase: 'before', action: 'block', patterns: ['bad'] }]
       described_class.register_hooks!(guardrails)
-      expect(Legion::LLM::Hooks.before_hooks.size).to eq(1)
+      expect(Legion::LLM::Hooks).to have_received(:before_chat).once
     end
 
     it 'registers after hooks for after-phase guardrails' do
       guardrails = [{ name: 'test', type: 'pattern', phase: 'after', action: 'warn', patterns: ['bad'] }]
       described_class.register_hooks!(guardrails)
-      expect(Legion::LLM::Hooks.after_hooks.size).to eq(1)
+      expect(Legion::LLM::Hooks).to have_received(:after_chat).once
     end
 
     it 'registers both hooks for both-phase guardrails' do
       guardrails = [{ name: 'test', type: 'pattern', phase: 'both', action: 'block', patterns: ['bad'] }]
       described_class.register_hooks!(guardrails)
-      expect(Legion::LLM::Hooks.before_hooks.size).to eq(1)
-      expect(Legion::LLM::Hooks.after_hooks.size).to eq(1)
+      expect(Legion::LLM::Hooks).to have_received(:before_chat).once
+      expect(Legion::LLM::Hooks).to have_received(:after_chat).once
     end
   end
 end

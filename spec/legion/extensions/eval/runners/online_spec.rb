@@ -3,12 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Eval::Runners::Online do
-  let(:host) do
-    Object.new.tap do |obj|
-      obj.extend(Legion::Extensions::Eval::Runners::Evaluation)
-      obj.extend(described_class)
-    end
-  end
+  let(:host) { Legion::Extensions::Eval::Helpers::OnlineEvaluation.new }
 
   let(:response) { { input: 'What is 2+2?', output: 'The answer is 4.' } }
 
@@ -60,11 +55,6 @@ RSpec.describe Legion::Extensions::Eval::Runners::Online do
 
     context 'when evaluators defaults from settings' do
       before do
-        stub_const('Legion::Settings', Module.new do
-          def self.dig(*_keys)
-            %w[toxicity]
-          end
-        end)
         allow(host).to receive(:run_evaluation).and_return(
           { summary: { avg_score: 0.7 } }
         )
@@ -77,16 +67,14 @@ RSpec.describe Legion::Extensions::Eval::Runners::Online do
       end
     end
 
-    context 'when Legion::Settings is not defined' do
+    context 'through the public local client with native defaults' do
       before do
-        hide_const('Legion::Settings') if defined?(Legion::Settings)
-        allow(host).to receive(:run_evaluation).and_return(
-          { summary: { avg_score: 0.5 } }
-        )
+        allow_any_instance_of(Legion::Extensions::Eval::Helpers::OnlineEvaluation).to receive(:run_evaluation)
+          .and_return({ summary: { avg_score: 0.5 } })
       end
 
-      it 'falls back to default evaluators' do
-        result = host.evaluate_response(response: response, sample_rate: 1.0)
+      it 'uses the preserved configured root and default evaluators' do
+        result = Legion::Extensions::Eval::Client.new.evaluate_response(response: response, sample_rate: 1.0)
         expect(result[:evaluated]).to be true
         expect(result[:scores]).to have_key(:toxicity)
       end

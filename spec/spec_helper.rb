@@ -8,24 +8,14 @@ require 'legion/crypt/helper'
 require 'legion/data/helper'
 require 'legion/json/helper'
 require 'legion/transport/helper'
-
-module Legion
-  module Extensions
-    module Helpers
-      module Lex
-        include Legion::Logging::Helper
-        include Legion::Settings::Helper
-        include Legion::Cache::Helper
-        include Legion::Crypt::Helper
-        include Legion::Data::Helper
-        include Legion::JSON::Helper
-        include Legion::Transport::Helper
-      end
-    end
-
-    module Core; end
-  end
-end
+require 'concurrent'
+require 'legion/transport'
+require 'legion/extensions/helpers/segments'
+require 'legion/extensions/helpers/lex'
+require 'legion/extensions/definitions'
+require 'legion/extensions/actors/subscription'
+require 'legion/extensions/builders/runners'
+require 'legion/context'
 
 require 'legion/extensions/eval'
 

@@ -23,9 +23,7 @@ module Legion
             { score: score, passed: failures.empty?, failures: failures.map { |c| c[:name] || c[:type] } }
           end
 
-          private
-
-          def configured?(check:)
+          def configured?(check:, **)
             return false unless check.is_a?(Hash)
 
             case check[:type].to_s

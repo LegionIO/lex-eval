@@ -19,7 +19,7 @@ module Legion
             end
 
             def exchange
-              Exchanges::Codegen
+              Legion::Extensions::Eval::Transport::Exchanges::Codegen
             end
           end
         end

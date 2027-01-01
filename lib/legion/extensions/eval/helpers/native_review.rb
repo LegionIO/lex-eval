@@ -32,12 +32,11 @@ module Legion
             limits_valid?(limits: metadata[:output_limit], output: metadata[:tokens][:output], max_tokens: max_tokens)
           end
 
-          def self.limits_valid?(limits:, output:, max_tokens:)
+          def self.limits_valid?(limits:, output:, max_tokens:, **)
             requested, effective = limits.values_at(:requested_max_tokens, :effective_max_tokens)
             requested.is_a?(Integer) && requested.positive? && effective.is_a?(Integer) && effective.between?(1, requested) &&
               (max_tokens.nil? || requested == max_tokens) && output.is_a?(Integer) && output.between?(1, effective)
           end
-          private_class_method :limits_valid?
         end
       end
     end

@@ -9,9 +9,12 @@ module Legion
 
       def self.default_settings(**)
         {
-          canary:     { enabled: false, history_limit: 512, title_bytes: 200 },
-          comparison: { max_arms: 16, max_cases: 128, input_bytes: 1_048_576, record_bytes: 4_194_304 },
-          review:     {
+          comparison_root: nil,
+          behavior:        { max_cases: 128, input_bytes: 1_048_576, record_bytes: 4_194_304 },
+          runners:         { behavior: { enabled: false, remote_invocable: true } },
+          canary:          { enabled: false, history_limit: 512, title_bytes: 200 },
+          comparison:      { max_arms: 16, max_cases: 128, input_bytes: 1_048_576, record_bytes: 4_194_304 },
+          review:          {
             spec_timeout_seconds:    30,
             spec_output_bytes:       1_048_576,
             project_input_bytes:     5_242_880,
@@ -23,9 +26,16 @@ module Legion
           }
         }
       end
+
+      # Online evaluation predates the extensions.eval tree. Preserve its
+      # published root and explicit disable setting without creating an alias.
+      def self.online_default_settings(**)
+        { enabled: true, evaluators: %w[toxicity], sample_rate: 1.0 }
+      end
     end
   end
 end
 
 # Standalone clients and Mind Growth can load the runners before host discovery.
 Legion::Settings.get.load_module_settings(extensions: { eval: Legion::Extensions::Eval.default_settings })
+Legion::Settings.get.load_module_settings(eval: { online: Legion::Extensions::Eval.online_default_settings })

@@ -30,21 +30,10 @@ module Legion
             false
           end
 
+          # The existing cop flags every enabled? definition, including a pure
+          # settings predicate. This performs no I/O or service readiness probe.
           def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects
-            return false unless Legion.const_defined?(:Transport, false)
-            return false unless defined?(Legion::Extensions::Eval::Runners::Online)
-
-            online_enabled?
-          rescue StandardError => _e
-            false
-          end
-
-          private
-
-          def online_enabled?
-            return true unless defined?(Legion::Settings)
-
-            Legion::Settings.dig(:eval, :online, :enabled) != false
+            super && Legion::Settings[:eval][:online][:enabled] == true
           end
         end
       end

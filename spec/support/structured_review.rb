@@ -1,14 +1,12 @@
 # frozen_string_literal: true
 
+require 'legion/llm'
+
 RSpec.shared_context 'with a structured reviewer' do
   before do
-    stub_const('Legion::LLM', Module.new do
-      def self.structured(messages:, schema:, **); end
-      def self.started? = true
-    end)
-    stub_const('Legion::LLM::Helper', Module.new do
-      def llm_connected? = Legion::LLM.started?
-      def llm_structured(messages:, schema:, **) = Legion::LLM.structured(messages: messages, schema: schema, **)
-    end)
+    allow(Legion::LLM).to receive(:started?).and_return(true)
+    # The real helper and its signature remain in the call path. Only the
+    # actual producer operation is doubled; these tests make no service calls.
+    allow(Legion::LLM).to receive(:structured).and_return(nil)
   end
 end

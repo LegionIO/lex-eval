@@ -39,9 +39,7 @@ module Legion
               nil
             end
 
-            private
-
-            def valid_document?(document:, case_id:)
+            def valid_document?(document:, case_id:, **)
               return false unless case_id.is_a?(String) && case_id.ascii_only? && case_id.match?(/\A[a-f0-9]{64}\z/)
               return false unless document in { case_id: ^case_id, receiver: String => receiver, implementation_sha256: String,
                                                 reference_sha256: String, primary: Hash, held_out: Hash, **nil }
@@ -51,7 +49,7 @@ module Legion
 
             # The class comes from the operator's approved declaration list.
             # Inspect directly defined, loaded constants only, never autoloads.
-            def approved_methods(declarations:, choices:, implementation:)
+            def approved_methods(declarations:, choices:, implementation:, **)
               return unless Legion::Extensions::Eval::Helpers::InterfaceEvidence.declared_choices?(declarations: declarations, choices: choices)
 
               owner = choices[:owner].split('::').reduce(Object) do |scope, part|
@@ -66,14 +64,14 @@ module Legion
               methods if implementation_matches?(methods: methods, fingerprint: implementation)
             end
 
-            def implementation_matches?(methods:, fingerprint:)
+            def implementation_matches?(methods:, fingerprint:, **)
               paths = methods.values.map { |member| member.source_location&.first }.uniq
               return false unless paths in [String => path]
 
               File.file?(path) && Digest::SHA256.file(path).hexdigest == fingerprint
             end
 
-            def controls(document:, caller_sha256:, declarations:, methods:)
+            def controls(document:, caller_sha256:, declarations:, methods:, **)
               return if document[:primary][:probe_sha256] == document[:held_out][:probe_sha256]
 
               primary, held_out = document.values_at(:primary, :held_out).map do |profile|
@@ -98,7 +96,6 @@ module Legion
             @reference = reference
             freeze
           end
-          private_class_method :new
 
           def inspect
             "#<#{self.class.name}>"

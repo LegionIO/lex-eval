@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.58] - 2027-01-01
+
+### Added
+- Extend immutable blind comparison with schema-2 recorded-observation panels, ordered vectors, separate implementation/source-set commitments and predeclared lead margins. Reuse independent behavior assessment and native Exec receipt validation without executing the candidate in Eval.
+- Prepare schema-2 panel material outside the immutable-record lock, then recheck the plan under the lock before sealing or replaying it.
+
+### Fixed
+- Reproduce a failing parent across the whole frozen definition while retaining already passing cases as protected checks. Keep schema-1 comparison records and published fixture/source delivery until affected consumers finish their cutover.
+
+## [0.3.57] - 2027-01-01
+
+### Fixed
+- Classify complete wrong paired-output shapes as failed behavior after independently validating the frozen relation and pointers. Contradictory expected relations remain unassessed setup rather than candidate failure.
+
+## [0.3.56] - 2027-01-01
+
+### Added
+- Compare independently supplied schema-2 observations as data without another candidate, suite or model invocation. Preserve immutable definitions, independent expected-data commitments, complete wrong results, protected losses and unassessed evidence.
+- Add dormant native freeze/grade operations using optional Developer material custody and genuine material-effect identities. Keep original client APIs, schema-1 records and published fixture/environment protocols through consumer cutover.
+- Preserve distinct Exec starts and external prediction/consumption provenance. Unavailable receiver or successor bindings retain committed evidence without another execution, alternate store or fabricated next input.
+
+### Changed
+- Qualify named Local model ownership against published Data 1.11.26 and remove obsolete source-companion Data selection from development and CI.
+
+## [0.3.55] - 2026-12-31
+
+### Fixed
+- Accept unchanged recorded technical receipts through an explicitly selected ordinary native chain, checking the saved target, chain, tenant, lineage, rules and original collector evidence. Preserve specialized historical readers and hold incomplete or managed-bound input without conversion, replay or Synapse interception.
+- Move annotation storage to genuine named local Data models and explicit owner migrations. Reject raw database injection with migration instructions; retain original table names, fields and records. Use conditional assignment claims and honest incomplete results instead of transactions or automatic replay.
+- Keep implementation helpers outside runner registration, preserve local client entry points and positional contracts, accept extra keyword context, and use native logging without exposing reviewed source or expected data. Preserve the existing online settings root and its explicit disable control.
+- Verify actual published host, LLM helper, hooks and instrumentation interfaces in existing suites instead of defining substitute SDK modules. Remove the global runner return-value cop exemption.
+
 ## [0.3.54] - 2026-12-31
 
 ### Fixed

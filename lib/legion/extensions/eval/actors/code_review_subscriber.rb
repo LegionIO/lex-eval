@@ -7,37 +7,36 @@ module Legion
     module Eval
       module Actor
         class CodeReviewSubscriber < Legion::Extensions::Actors::Subscription
-          QUEUE = defined?(Transport::Queues::CodeReview) ? Transport::Queues::CodeReview : nil
+          include Legion::Logging::Helper
+
+          QUEUE = Legion::Extensions::Eval::Transport::Queues::CodeReview
 
           def runner_class = self.class
           def runner_function = 'action'
           def check_subtask? = true
 
-          def action(payload)
+          def action(payload = nil, **message)
+            payload = message if payload.nil?
+            log.debug 'operation=receive_code_review status=received'
             code = payload[:runner_code] || payload[:code]
             spec_code = payload[:spec_code] || ''
             context = payload[:context] || {}
             generation_id = payload[:generation_id]
 
-            result = Runners::CodeReview.review_generated(code: code, spec_code: spec_code, context: context)
+            result = Legion::Extensions::Eval::Runners::CodeReview.review_generated(code: code, spec_code: spec_code, context: context)
 
-            if defined?(Transport::Messages::CodeReviewCompleted)
-              Transport::Messages::CodeReviewCompleted.new(
+            if defined?(Legion::Extensions::Eval::Transport::Messages::CodeReviewCompleted)
+              Legion::Extensions::Eval::Transport::Messages::CodeReviewCompleted.new(
                 result:        result,
                 generation_id: generation_id
               ).publish
             end
 
+            log.info "operation=receive_code_review verdict=#{result[:verdict]}"
             result
           rescue StandardError => e
-            log.warn("CodeReviewSubscriber failed: #{e.message}")
+            handle_exception(e, level: :warn, operation: :receive_code_review)
             { passed: false, verdict: 'reject', error: e.message }
-          end
-
-          private
-
-          def log
-            Legion::Logging
           end
         end
       end

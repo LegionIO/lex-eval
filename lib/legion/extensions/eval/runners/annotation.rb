@@ -7,107 +7,79 @@ module Legion
         module Annotation
           extend self
 
+          include Legion::Logging::Helper
+
           def create_queue(name:, **opts)
-            db[:annotation_queues].insert(
-              name:                name,
-              description:         opts[:description],
-              evaluator_config:    opts[:evaluator_config],
-              assignment_strategy: opts.fetch(:assignment_strategy, 'round_robin'),
-              items_per_annotator: opts.fetch(:items_per_annotator, 20),
-              created_at:          Time.now.utc
-            )
-            { created: true, name: name }
-          rescue Sequel::UniqueConstraintViolation => _e
-            { error: 'already_exists', name: name }
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
+            end
+
+            result = Legion::Data::Model::Local::Eval::AnnotationQueue.on.create_queue(name:          name, **opts.except(:database_path),
+                                                                                       database_path: @annotation_database)
+            log.info "operation=create_annotation_queue created=#{result[:created] == true}"
+            result
           end
 
           def enqueue_items(queue_name:, items:, **)
-            queue = db[:annotation_queues].where(name: queue_name).first
-            return { error: 'queue_not_found' } unless queue
-
-            items.each do |item|
-              db[:annotation_items].insert(
-                queue_id: queue[:id],
-                input: item[:input], output: item[:output],
-                context: item[:context], span_id: item[:span_id],
-                experiment_id: item[:experiment_id],
-                status: 'pending', created_at: Time.now.utc
-              )
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
             end
-            { enqueued: items.size, queue: queue_name }
+
+            result = Legion::Data::Model::Local::Eval::AnnotationItem.on.enqueue(queue_name: queue_name, items: items, database_path: @annotation_database)
+            log.info "operation=enqueue_annotations success=#{result[:success]} count=#{result[:enqueued]}"
+            result
           end
 
           def assign_next(queue_name:, annotator:, count: 1, **)
-            queue = db[:annotation_queues].where(name: queue_name).first
-            return { error: 'queue_not_found' } unless queue
-
-            pending = db[:annotation_items]
-                      .where(queue_id: queue[:id], status: 'pending')
-                      .order(:id).limit(count).all
-
-            now = Time.now.utc
-            assigned = pending.map do |item|
-              db[:annotation_items].where(id: item[:id]).update(
-                status: 'assigned', assigned_to: annotator, assigned_at: now
-              )
-              item.merge(status: 'assigned', assigned_to: annotator, assigned_at: now)
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
             end
 
-            { assigned: assigned.size, items: assigned }
+            result = Legion::Data::Model::Local::Eval::AnnotationItem.on.assign_pending(
+              queue_name: queue_name, annotator: annotator, count: count, database_path: @annotation_database
+            )
+            log.info "operation=assign_annotations success=#{result[:success]} count=#{result[:assigned]}"
+            result
           end
 
           def complete_annotation(item_id:, label_score:, label_category: nil, explanation: nil, **)
-            db[:annotation_items].where(id: item_id).update(
-              status: 'completed', label_score: label_score,
-              label_category: label_category, explanation: explanation,
-              completed_at: Time.now.utc
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
+            end
+
+            result = Legion::Data::Model::Local::Eval::AnnotationItem.on.complete(
+              item_id: item_id, label_score: label_score, label_category: label_category, explanation: explanation, database_path: @annotation_database
             )
-            { completed: true, item_id: item_id }
+            log.info "operation=complete_annotation item_id=#{item_id} success=#{result[:success]}"
+            result
           end
 
           def skip_annotation(item_id:, reason: nil, **)
-            db[:annotation_items].where(id: item_id).update(
-              status: 'skipped', explanation: reason, completed_at: Time.now.utc
-            )
-            { skipped: true, item_id: item_id }
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
+            end
+
+            result = Legion::Data::Model::Local::Eval::AnnotationItem.on.skip(item_id: item_id, reason: reason, database_path: @annotation_database)
+            log.info "operation=skip_annotation item_id=#{item_id} success=#{result[:success]}"
+            result
           end
 
           def queue_stats(queue_name:, **)
-            queue = db[:annotation_queues].where(name: queue_name).first
-            return { error: 'queue_not_found' } unless queue
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
+            end
 
-            items = db[:annotation_items].where(queue_id: queue[:id])
-            {
-              queue:     queue_name,
-              total:     items.count,
-              pending:   items.where(status: 'pending').count,
-              assigned:  items.where(status: 'assigned').count,
-              completed: items.where(status: 'completed').count,
-              skipped:   items.where(status: 'skipped').count
-            }
+            log.debug 'operation=annotation_queue_stats status=received'
+            Legion::Data::Model::Local::Eval::AnnotationItem.on.counts(queue_name: queue_name, database_path: @annotation_database)
           end
 
           def export_to_dataset(queue_name:, **)
-            queue = db[:annotation_queues].where(name: queue_name).first
-            return { error: 'queue_not_found' } unless queue
-
-            completed = db[:annotation_items]
-                        .where(queue_id: queue[:id], status: 'completed')
-                        .order(:id).all
-
-            rows = completed.map do |item|
-              { input: item[:input], output: item[:output],
-                label_score: item[:label_score], label_category: item[:label_category],
-                explanation: item[:explanation] }
+            unless Legion::Extensions::Eval::Helpers::AnnotationSchema.ready? && Legion::Data::Local.db_path == @annotation_database
+              return { success: false, error: 'annotation_store_unavailable' }
             end
 
-            { queue: queue_name, rows: rows, count: rows.size }
-          end
-
-          private
-
-          def db
-            @db
+            log.debug 'operation=export_annotations status=received'
+            Legion::Data::Model::Local::Eval::AnnotationItem.on.completed_rows(queue_name: queue_name, database_path: @annotation_database)
           end
         end
       end

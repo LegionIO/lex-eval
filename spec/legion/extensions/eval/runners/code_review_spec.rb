@@ -178,7 +178,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
       before do
         allow(Legion::Settings).to receive(:dig).and_call_original
         allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return({ llm_review: true, syntax_check: false })
-        allow(described_class).to receive(:llm_review).and_return(approve_review)
+        allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review).and_return(approve_review)
       end
 
       context 'when review_k is passed' do
@@ -212,7 +212,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         before do
-          allow(described_class).to receive(:llm_review).and_return(
+          allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review).and_return(
             { confidence: 0.8, issues: [], passed: true }
           )
         end
@@ -227,7 +227,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
         it 'passes different model specs to each review' do
           specs_received = []
-          allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
+          allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review) do |_receiver, _code, _ctx, model_spec:|
             specs_received << model_spec
             { confidence: 0.8, issues: [], passed: true }
           end
@@ -250,14 +250,14 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         before do
-          allow(described_class).to receive(:llm_review).and_return(
+          allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review).and_return(
             { confidence: 0.8, issues: [], passed: true }
           )
         end
 
         it 'retains every requested route and rejects an unavailable panel member' do
           specs_received = []
-          allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
+          allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review) do |_receiver, _code, _ctx, model_spec:|
             specs_received << model_spec
             if model_spec[:provider] == :openai
               { confidence: 0.0, issues: ['route unavailable'], passed: false, recommendation: 'reject', error: 'route unavailable' }
@@ -283,7 +283,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           )
 
           specs_received = []
-          allow(described_class).to receive(:llm_review) do |_code, _ctx, model_spec:|
+          allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review) do |_receiver, _code, _ctx, model_spec:|
             specs_received << model_spec
             { confidence: 0.8, issues: [], passed: true }
           end
@@ -297,7 +297,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
 
       context 'with empty review_models' do
         it 'falls back to default provider for all K' do
-          allow(described_class).to receive(:llm_review).and_return(
+          allow_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).to receive(:llm_review).and_return(
             { confidence: 0.8, issues: [], passed: true }
           )
           result = described_class.review_generated(
@@ -328,7 +328,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
         end
 
         it 'refuses malformed route sets before calling a reviewer' do
-          expect(described_class).not_to receive(:llm_review)
+          expect_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).not_to receive(:llm_review)
           [false, true, 'reviewer', [nil]].each do |routes|
             result = described_class.review_generated(code: 'puts 1', spec_code: '', context: {}, review_k: 1, review_models: routes)
             expect(result).to include(passed: false, verdict: 'reject')
@@ -374,7 +374,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           allow(Legion::Settings).to receive(:dig).with(:codegen, :self_generate, :validation).and_return(
             { llm_review: false, run_specs: true }
           )
-          expect(described_class).not_to receive(:run_specs)
+          expect_any_instance_of(Legion::Extensions::Eval::Helpers::CodeReview).not_to receive(:run_specs)
           requests = [{ review_models: [pinned_route] }, { instance: 'review-instance' }, { maximum_attempts: 1 },
                       { maximum_attempts: 1, include_metadata: true }]
           requests.each do |controls|

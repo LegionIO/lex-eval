@@ -127,8 +127,6 @@ module Legion
                 unresolved: (first[:repair].keys & last[:repair].keys).sort }
             end
 
-            private
-
             def measure_row(value)
               fields = named_fields(value)
               return unless fields&.size == 4 && checksum?(fields['evidence_id']) && member_name?(fields['attempted_operation'])
@@ -193,9 +191,7 @@ module Legion
             Legion::Extensions::Eval::Helpers::SourceComparison.argument_mismatch?(counts: counts)
           end
 
-          private
-
-          def verified_rows(readings:, declarations:)
+          def verified_rows(readings:, declarations:, **)
             program = Prism.parse(declarations)
             return unless program.success? && readings.keys.all?(UnboundMethod)
 
@@ -221,8 +217,6 @@ module Legion
           # The live table and the proposed list share the same declaration
           # grammar. Neither resolves a class named by the submitted source.
           module Declarations
-            private
-
             def checksum?(value)
               value.is_a?(String) && value.ascii_only? && value.match?(/\A[a-f0-9]{64}\z/)
             end
@@ -250,7 +244,7 @@ module Legion
 
             # Accept one named class in its declared namespace. Ignore literal
             # attr_reader declarations as witnesses and reject ambiguous scopes.
-            def declarations_for(program:, owner:)
+            def declarations_for(program:, owner:, **)
               parts = owner.split('::')
               statements = program.statements
               while parts.any?
@@ -265,7 +259,7 @@ module Legion
               direct_signatures(nodes: statements.body) if node.is_a?(Prism::ClassNode) && statements.is_a?(Prism::StatementsNode)
             end
 
-            def namespace(node:, nested:)
+            def namespace(node:, nested:, **)
               return unless node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)
               return if node.is_a?(Prism::ClassNode) && node.superclass
 
@@ -276,7 +270,7 @@ module Legion
               names if names.any?
             end
 
-            def direct_signatures(nodes:)
+            def direct_signatures(nodes:, **)
               definitions = {}
               all_names = []
               nodes.each do |node|
@@ -293,7 +287,7 @@ module Legion
               definitions if all_names.uniq == all_names
             end
 
-            def reader_names(node:)
+            def reader_names(node:, **)
               return unless node.is_a?(Prism::CallNode) && node.name == :attr_reader && !node.receiver && !node.block
 
               symbols = node.arguments&.arguments
@@ -308,7 +302,7 @@ module Legion
             @methods.all? { |name, entry| @owner.public_method_defined?(name) && @owner.public_instance_method(name) == entry }
           end
 
-          def declared?(member:, signatures:)
+          def declared?(member:, signatures:, **)
             return false unless member.owner == @owner && @owner.public_method_defined?(member.name)
             return false unless member.source_location && @owner.public_instance_method(member.name) == member
             return false unless member_name?(member.name.to_s)

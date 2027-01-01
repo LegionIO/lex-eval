@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'yaml'
+require 'legion/logging/helper'
 
 module Legion
   module Extensions
@@ -8,14 +9,17 @@ module Legion
       module Helpers
         module Guardrails
           class << self
+            include Legion::Logging::Helper
+
             def load_guardrails(directory = nil)
               dir = directory || default_directory
               return [] unless dir && ::Dir.exist?(dir)
 
+              log.debug 'operation=load_guardrails status=reading'
               ::Dir.glob(::File.join(dir, '*.yaml')).filter_map do |path|
                 YAML.safe_load_file(path, symbolize_names: true)
-              rescue StandardError => e
-                log.warn("Failed to load guardrail: #{e.message}")
+              rescue Psych::Exception, IOError, SystemCallError => e
+                handle_exception(e, level: :warn, operation: :load_guardrail)
                 nil
               end
             end
@@ -28,6 +32,7 @@ module Legion
                 phase = (rule[:phase] || 'before').to_sym
                 register_rule(rule, phase)
               end
+              log.info "operation=register_guardrails count=#{guardrails.size}"
             end
 
             def check_patterns(text, patterns)
@@ -35,8 +40,6 @@ module Legion
 
               patterns.any? { |p| text.downcase.include?(p.to_s.downcase) }
             end
-
-            private
 
             def default_directory
               ::File.expand_path('~/.legionio/guardrails')
@@ -76,10 +79,6 @@ module Legion
               else
                 ''
               end
-            end
-
-            def log
-              Legion::Logging
             end
           end
         end

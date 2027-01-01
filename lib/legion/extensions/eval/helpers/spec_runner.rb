@@ -36,6 +36,7 @@ module Legion
           end
 
           def run(code:, spec_code:, **)
+            log.debug 'operation=run_specs status=received'
             return failure(reason: 'nonempty code and specs are required') if code.strip.empty? || spec_code.strip.empty?
             return failure(reason: 'a local RSpec bundle is required') unless ENV['BUNDLE_GEMFILE'] && Gem.loaded_specs.key?('rspec-core')
 
@@ -61,9 +62,7 @@ module Legion
             failure(reason: 'spec run could not produce a valid report')
           end
 
-          private
-
-          def stage_candidate(dir:, code:)
+          def stage_candidate(dir:, code:, **)
             if @source_snapshot
               @source_snapshot.stage(dir: dir, code: code)
             else
@@ -77,7 +76,7 @@ module Legion
             "--require ./generated.rb\n"
           end
 
-          def execute(dir:, timeout:, size:)
+          def execute(dir:, timeout:, size:, **)
             arguments = %w[exec rspec]
             @source_snapshot&.lib_paths(dir: dir)&.each { |path| arguments.push('-I', path) }
             arguments.push('--format', 'json', '--out', 'tmp/rspec_results.json', '--format', 'progress', '--out', 'tmp/rspec_progress.txt')
@@ -87,6 +86,7 @@ module Legion
               chdir: dir, pgroup: true, in: File::NULL, out: File::NULL, err: File::NULL,
               unsetenv_others: true, close_others: true, rlimit_fsize: size
             )
+            log.debug "operation=run_specs pid=#{pid} status=started"
             waiter = ::Process.detach(pid)
             complete = waiter.join(timeout)
             waiter.value if complete
@@ -96,7 +96,7 @@ module Legion
 
           # Kill the entire private group before reaping its leader. Only
           # terminating the Bundler process could leave running descendants.
-          def stop_suite(waiter:)
+          def stop_suite(waiter:, **)
             ::Process.kill('KILL', -waiter.pid)
           rescue Errno::ESRCH => e
             handle_exception(e, level: :warn, operation: :stop_spec_suite)
@@ -104,7 +104,7 @@ module Legion
             waiter.join
           end
 
-          def environment(dir:)
+          def environment(dir:, **)
             environment = {
               'HOME' => dir, 'TMPDIR' => File.join(dir, 'tmp'), 'PATH' => "#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin",
               'GEM_HOME' => Gem.dir, 'GEM_PATH' => Gem.path.join(File::PATH_SEPARATOR),
@@ -119,7 +119,7 @@ module Legion
             environment
           end
 
-          def report(dir:, status:, size:, digests:)
+          def report(dir:, status:, size:, digests:, **)
             exit_code = status.exitstatus
             return failure(reason: 'spec process terminated') unless exit_code
 
@@ -140,7 +140,7 @@ module Legion
             response.merge(evidence: evidence)
           end
 
-          def source_digests(dir:)
+          def source_digests(dir:, **)
             if @source_snapshot
               return @source_snapshot.digests(dir: dir).merge(spec_sha256: Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest)
             end
@@ -149,7 +149,7 @@ module Legion
               spec_sha256: Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest }
           end
 
-          def execution_evidence(dir:, status:, result:, bytes:, digests:)
+          def execution_evidence(dir:, status:, result:, bytes:, digests:, **)
             return unless digests == source_digests(dir: dir) && status.pid.is_a?(Integer) && status.pid.positive?
 
             rows = result[:examples]
@@ -169,7 +169,7 @@ module Legion
             evidence.merge(evidence_sha256: Digest::SHA256.hexdigest(json_dump(evidence)))
           end
 
-          def evidence_counts(result:, rows:)
+          def evidence_counts(result:, rows:, **)
             counts = result[:summary].values_at(:example_count, :failure_count, :pending_count, :errors_outside_of_examples_count)
             return unless counts.all? { |value| value.is_a?(Integer) && value >= 0 }
             return unless evidence_rows?(rows: rows) && rows.size == counts.first
@@ -181,13 +181,13 @@ module Legion
             { examples: counts.first, passed: passed, failures: failed, pending: pending, errors: counts.last }
           end
 
-          def evidence_rows?(rows:)
+          def evidence_rows?(rows:, **)
             rows.is_a?(Array) && rows.all? do |row|
               row.is_a?(Hash) && row[:id].is_a?(String) && !row[:id].empty? && EXAMPLE_STATUSES.include?(row[:status])
             end
           end
 
-          def verified?(result:)
+          def verified?(result:, **)
             case result
             in { summary: { example_count: Integer => count, failure_count: 0, pending_count: Integer => pending, errors_outside_of_examples_count: 0 },
                  examples: Array => examples }
@@ -199,7 +199,8 @@ module Legion
             end
           end
 
-          def failure(reason:, exit_code: -1)
+          def failure(reason:, exit_code: -1, **)
+            log.warn "operation=run_specs status=unassessed reason=#{reason}"
             { passed: false, output: '', errors: reason, exit_code: exit_code }
           end
 
@@ -220,9 +221,7 @@ module Legion
               super
             end
 
-            private
-
-            def stage_candidate(dir:, code:)
+            def stage_candidate(dir:, code:, **)
               @snapshot.stage(dir: File.join(dir, 'snapshot'), code: code)
             end
 
@@ -230,14 +229,14 @@ module Legion
               ''
             end
 
-            def source_digests(dir:)
+            def source_digests(dir:, **)
               @snapshot.digests(dir: File.join(dir, 'snapshot')).merge(
                 spec_sha256:        Digest::SHA256.file(File.join(dir, 'spec', 'generated_spec.rb')).hexdigest,
                 candidate_delivery: 'inert_snapshot'
               )
             end
 
-            def environment(dir:)
+            def environment(dir:, **)
               super.except('RUBYLIB').merge('GROWTH_CANDIDATE_A' => File.realpath(File.join(dir, 'snapshot', @target_path)))
             end
           end
@@ -257,13 +256,11 @@ module Legion
                              end
             end
 
-            private
-
             def rspec_options
               ''
             end
 
-            def execute(dir:, timeout:, size:)
+            def execute(dir:, timeout:, size:, **)
               return super unless @sealed_data
 
               path, digest = @sealed_data.values_at(:path, :sha256)
@@ -284,7 +281,7 @@ module Legion
               raise IOError, 'invalid sealed verifier input', cause: nil
             end
 
-            def pinned_bytes(path:, digest:, limit:)
+            def pinned_bytes(path:, digest:, limit:, **)
               raise IOError unless File.lstat(path).file? && File.size(path).between?(1, limit)
 
               bytes = File.binread(path, limit + 1)
@@ -293,7 +290,7 @@ module Legion
               bytes
             end
 
-            def source_digests(dir:)
+            def source_digests(dir:, **)
               super.merge(candidate_delivery: 'inert_file')
             end
           end

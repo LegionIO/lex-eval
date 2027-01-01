@@ -58,9 +58,7 @@ module Legion
               @codec.reject!(reason: :invalid_native_record)
             end
 
-            private
-
-            def validate_root!(root:)
+            def validate_root!(root:, **)
               @codec.reject!(reason: :comparison_root_required) unless root.is_a?(String) &&
                                                                        root.start_with?('/') && !root.include?("\0")
               stat = File.lstat(root)
@@ -87,7 +85,7 @@ module Legion
               @codec.reject!(reason: :comparison_key_missing)
             end
 
-            def read_bytes(name:)
+            def read_bytes(name:, **)
               @codec.reject!(reason: :invalid_record_name) unless name.is_a?(String) &&
                                                                   name.match?(/\A[.a-z0-9_-]+\z/)
               path = File.join(@root, name)
@@ -103,7 +101,7 @@ module Legion
               @codec.reject!(reason: :comparison_record_missing)
             end
 
-            def validate_file!(stat:)
+            def validate_file!(stat:, **)
               return if stat.file? && !stat.symlink? && stat.nlink == 1 && stat.uid == ::Process.uid &&
                         stat.mode.nobits?(0o077)
 
@@ -189,15 +187,13 @@ module Legion
             end
           end
 
-          private
-
-          def validate_file!(stat:)
+          def validate_file!(stat:, **)
             return if stat.file? && stat.nlink == 1 && stat.uid == ::Process.uid && stat.mode.nobits?(0o077)
 
             @codec.reject!(reason: :invalid_comparison_file)
           end
 
-          def read_bytes(name:)
+          def read_bytes(name:, **)
             @codec.reject!(reason: :invalid_record_name) unless name.match?(/\A[.a-z0-9_-]+\z/)
             File.open(File.join(@root, name), File::RDONLY | File::NOFOLLOW) do |file|
               validate_file!(stat: file.stat)

@@ -110,6 +110,22 @@ every comparator and no lost prior positive. Equal totals or equivalent
 implementations tie; regression loses. Early disclosure invalidates blinding.
 Comparison outcomes never approve, publish or adopt code.
 
+Schema 2 uses the same private comparison store with a previously sealed
+`BehaviorContract` definition. `common_pins` contains its `evaluator_ref` and an
+`arm_commitments` map from opaque arm IDs to separate `implementation_ref` and
+`source_set_digest` commitments. The plan repeats the exact frozen cases, a
+complete balanced order, the salted origin commitment and a positive
+`minimum_lead`. An Exec-backed frozen definition is required for this panel.
+`evaluate_check_observations(plan_id:, arm_id:, case_id:, observation_refs:)`
+consumes the already committed, ordered native observations. The existing
+independent material reader and behavior comparator verify each input, output,
+runtime and start identity; Eval does not run the implementation again. A paired
+case contributes one vector and two distinct starts. Every declared vector must
+be sealed before scoring or reveal. The reveal binds both the originating
+implementation and produced source-set digests. Equivalent implementations tie,
+a protected loss vetoes a lead, and a strict lead below `minimum_lead` reports
+`margin_missed`. This optional panel does not change schema-1 enrollments.
+
 When the admitted batch verifier reads candidate source as data and owns its
 public-interface invocation, select the actual operation with
 `Legion::Extensions::Eval::Helpers::SpecRunner.for_batch_verifier`. It preserves exact `generated.rb` bytes but
@@ -201,11 +217,21 @@ also fails the row with `reason: :unverified_checks`.
 
 ## Annotation Queues
 
-Human-in-the-loop annotation for labeling LLM outputs:
+Human-in-the-loop annotation uses genuine named Data models in the explicitly
+selected native Local SQLite store. Loading Eval does not select a store or
+register its annotation migration. Select the original file and check the
+actual current path before enabling this schema; `Local.setup` keeps an already
+connected store. Eval never shuts down or retargets another owner's store.
 
 ```ruby
-client = Legion::Extensions::Eval::Client.new(db: Sequel.sqlite)
-Legion::Extensions::Eval::Helpers::AnnotationSchema.create_tables(client.instance_variable_get(:@db))
+require 'legion/data/local'
+
+annotation_database = '/absolute/path/to/original-annotations.sqlite3'
+Legion::Data::Local.setup(database: annotation_database)
+raise 'A different Local store is active' unless Legion::Data::Local.db_path == annotation_database
+
+Legion::Extensions::Eval::Helpers::AnnotationSchema.create_tables
+client = Legion::Extensions::Eval::Client.new
 
 client.create_queue(name: 'review', description: 'Manual review queue')
 client.enqueue_items(queue_name: 'review', items: [{ input: 'q', output: 'a' }])
@@ -214,6 +240,21 @@ client.complete_annotation(item_id: 1, label_score: 0.9, label_category: 'correc
 client.queue_stats(queue_name: 'review')
 client.export_to_dataset(queue_name: 'review')
 ```
+
+`Client.new(db: ...)` and `AnnotationSchema.create_tables(database_object)` now
+raise an explicit migration error. Existing table names, fields and row IDs are
+retained when the original SQLite file is selected. The named-model API requires
+Data's current-store `Model::Local.on` support; an unavailable operation is not
+replaced with a different database. Other adapters and simultaneous independent
+stores need their owner's migration plan before changing an installed client.
+
+Each client keeps its originally selected file. A different active store refuses
+the operation. Assignment conditionally claims only still-pending original rows.
+Batches do not use transactions: a returned `incomplete: true` retains already
+written records and reports acknowledged IDs. On an uncertain write, `enqueued`
+is unknown and `confirmed_enqueued` counts only acknowledged records. Inspect
+that original store before deciding what remains; Eval never retries or rolls
+back the batch automatically.
 
 ## Agentic Review
 
@@ -386,6 +427,25 @@ The reference host's submodule loader does not consult `data_required?` or
 HTTP route is `POST /api/extensions/eval_canary/runners/technical/evaluate_change`;
 there is no MCP tool. The other Eval runners retain their existing local policy.
 The component defaults to disabled.
+
+The same destination can receive an existing ordinary `chain` relationship with
+the exact registered collector and Eval endpoints, an active non-null chain and
+`allow_new_chains: false`. Its tracked child must retain the canonical saved
+dispatch, original collector result, original invocation arguments and matching
+task, parent/master, tenant, chain and relationship identity. Caller arguments
+cannot replace this evidence. Eval preserves the specialized historical reader;
+it does not install, convert, activate or replay any relationship or pending job.
+
+Configured condition/mapping stages must preserve the original canonical
+container and rules while delivering the complete unchanged collector receipt
+as final arguments. A flat or conflicting snapshot, incompatible mapping or
+child still queued for a stage is refused. Required managed-binding metadata is
+not downgraded to ordinary work. These checks establish data assessment, not a
+managed-operation admission or broker publication receipt.
+
+Quiet collector polls omit the required `repository` argument. The workflow
+owner must preserve its declared eligibility condition before submitting an Eval
+child; neither Tasker nor Eval invents a technical feed filter from the edge name.
 
 The parent `extensions.eval.enabled` switch may be omitted. Setting it to
 `false` overrides the canary opt-in. Disabling either switch skips assessment
@@ -685,8 +745,97 @@ of the component name. Eval consumes the collector's provenance and removes path
 metadata on a real provenance downgrade; path spelling does not change CI grades.
 
 The existing implicit fixture comparison and candidate environment aliases remain
-for current consumers. Their replacement belongs to the later consumer migration;
-this maintenance release adds no managed assessment endpoint or schema.
+for current consumers until their actual input and frozen-suite cutover is
+reconciled. Schema-1 comparison records keep their original bytes, criteria,
+first attempts and replay identities.
+
+## Independent recorded-data assessment
+
+Schema 2 compares previously observed data with independently supplied expected
+values. It does not invoke source, RSpec, a shell, a model or the predictor again.
+The generic calculation and local record helpers need no Developer, GAIA, Growth
+or Synapse installation. Managed project custody is an optional receiver contract;
+its relationships remain inactive until the actual compatible owners are deployed.
+
+`BehaviorComparison.evaluate(definition:, observations:, expected:)` accepts the
+following finite data projection. The complete frozen definition also retains its
+scope, behavior, parent or evidenced absence, policy, verifier, public-input,
+expected-data, control and reset commitments.
+
+```ruby
+definition = {
+  schema_version: 2,
+  obligations: [{ id: 'required-fields', case_id: 'case-one', required: true }],
+  protected_check_ids: [],
+  cases: [{ case_id: 'case-one', comparator: { type: 'exact_set' },
+            public_input_refs: [input_reference], prior_positive_check_ids: [] }]
+}
+observations = [{ case_id: 'case-one', public_input_ref: input_reference,
+                  execution_ref: original_exec_start_id, output: ['owner', 'region'] }]
+expected = { 'case-one' => [['region', 'owner']] }
+```
+
+Each unique frozen obligation earns at most one check. `exact_object` compares
+JSON types, complete object keys and values, and ordered arrays. Integer and
+Float values remain distinct. Optional `signed_zero_pointers` uses JSON pointers
+to preserve a declared zero sign. `exact_set` compares complete sets of unique,
+nonblank strings. Duplicate output members fail.
+
+`invariant_pair` binds two ordered public inputs and distinct original observations.
+Both independently expected outputs must match, followed by the declared
+`relation`: `equal`, `set_equal` or `numeric_affine`. A relation names `left` and
+`right` JSON pointers. The affine relation also declares finite `multiplier` and
+`offset`, and checks `right = left * multiplier + offset` without a tolerance or
+executable expression. Missing pointers, unknown operators, invalid controls and
+incomplete evidence are unassessed; complete wrong answers fail.
+
+An `execution_ref` identifies a genuine parent-observed Exec start. External
+predictions instead retain their original observation and consumption references,
+with no invented child, runtime or task identity. Expected values and provenance
+remain inspectable ordinary evaluation material while staying outside the
+candidate's actual authoring and execution inputs.
+
+Local `BehaviorContract` callers select their configured record root and reader
+explicitly. Managed jobs use only the server's optional `comparison_root`, scoped
+by the verified native tenant, scope and operation. An absent configured owner
+returns `evaluator_unavailable`; a job cannot choose a path or alternate store.
+
+A fleet freeze also commits its original authenticated definition and identity as
+immutable material at the existing Developer owner. A different daemon grades
+that exact reference and digest through the shared material owner, including when
+the originating daemon is offline. A local file alone does not establish fleet
+availability. Grade never re-freezes a definition or reconstructs missing source
+provenance. The selected receiver therefore requires access to the same existing
+Developer custody records; generic local clients keep their existing dependencies.
+
+The managed subscription uses the native
+`extensions.eval.runners.behavior.enabled` admission setting, default `false`.
+`remote_invocable` controls routing separately. There is no additional behavior
+enable flag, actor timer, HTTP route or MCP tool. The selected Host must honor
+native actor/runner admission before subscription construction and preparation;
+the published 1.9.52 development fixture establishes metadata interfaces only.
+Current local Host support is qualified separately from an application gem merge.
+
+The immutable assignment points to `definition_ref`/`definition_digest` for freeze.
+The complete definition contains its original verifier reference. Grade uses
+`evaluator_ref`/`evaluator_digest`, `implementation_ref`/`implementation_digest`
+and ordered `observation_refs`. References never choose an adapter, credential or
+record root. Source and control bytes are authenticated through original immutable
+custody; reference aliases and known proposer-produced criteria remain unassessed.
+No second source marker, permission record or independent-source service is used.
+
+Developer 0.1.7 supports the known-digest material lifecycle. Lost write-ACK
+recovery requires its qualified 0.1.8 output reader; an older receiver holds that
+uncertainty. A negative or unassessed judgment can still be a completed material
+publication. Its effect receipt binds only the actual material ACK and native
+task identity, with richer JSON data remaining in the material bytes.
+
+A terminal operation with no selected successor makes no Tasker call. A declared
+successor requires Tasker's native `next_assignment` read (0.4.17 interface), the
+original bound graph and the exact declared destination Function ID. Missing or
+ambiguous binding retains the current material/effect and returns its specific
+hold without `next` bytes or another judgment. Only the installed relationship
+can dispatch the successor.
 
 Pinned review qualification also depends on the actual Legion LLM contract.
 Published core LLM 0.16.41 forwards structured helper options, but its request
@@ -700,7 +849,13 @@ change neither regrades them nor turns requested controls into execution proof.
 
 ## Development
 
-The development bundle uses a sibling Exec checkout when available, or the published gem otherwise. CI resolves published Exec 0.1.25 or later for tests and dependency audit, including the native macOS matrix. Candidate execution requires the native macOS seatbelt runtime. Linux runs verify that unavailable isolation refuses execution, and the macOS matrix runs the full suite with the real boundary.
+The ordinary development bundle uses released Data 1.11.26, Exec 0.1.25 and
+Host 1.9.52 interfaces. The optional native custody lane selects immutable
+Developer 0.1.8 and compatible GitHub source checkpoints; Developer's actual
+dependency requires published Exec 0.1.27 in that lane. These are test-only
+inputs, with no reverse runtime application dependency. Candidate execution
+requires the native macOS seatbelt runtime. Linux verifies refusal when isolation
+is unavailable; the native macOS matrix runs the full suite with the real boundary.
 
 ```bash
 bundle install
