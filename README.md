@@ -49,8 +49,9 @@ not pass it to the model or claim an output cap from it. A requested
 attempt bound, so Eval refuses that guarantee rather than inventing one.
 
 Logical review uses public `Legion::LLM.chat` from released legion-llm 0.16.41 or
-later. It makes a plain chat request with normal eligible tools, asks for JSON in
-the review prompt, and strictly parses and validates that returned content locally.
+later. It sends one canonical user entry through `messages:`, keeps normal eligible
+tools, asks for JSON in the review prompt, and strictly parses and validates that
+returned content locally.
 Eval does not add a JSON-schema requirement, helper wrapper, tool suppression,
 output cap or internal caller identity. One logical Router attempt still does not
 prove one physical provider submission.

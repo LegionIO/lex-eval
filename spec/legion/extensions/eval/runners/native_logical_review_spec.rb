@@ -34,6 +34,31 @@ RSpec.describe 'Native logical review contract' do
     expect(fixture.callable.call_count).to eq(1)
   end
 
+  it 'uses public messages through the real SelectionDispatch path without review controls' do
+    fixture = NativeLogicalReviewFixture.new(route: native_route, limit: native_limit)
+    public_requests = []
+    dispatch_arguments = []
+    allow(Legion::LLM).to receive(:chat).and_wrap_original do |method, **arguments|
+      public_requests << arguments
+      method.call(**arguments)
+    end
+    allow(Legion::LLM::Call::SelectionDispatch).to receive(:call).and_wrap_original do |method, **arguments|
+      dispatch_arguments << arguments.fetch(:arguments)
+      method.call(**arguments)
+    end
+
+    result = review
+
+    expect(result).to include(recommendation: 'approve', confidence: 0.95)
+    expect(public_requests).to contain_exactly(
+      messages: [a_hash_including(role: 'user', content: a_string_including('Check the declared criteria.', 'A candidate result.'))],
+      provider: native_route[:provider], model: native_route[:model]
+    )
+    expect(public_requests.first).not_to include(:message, :max_tokens, :tools, :tool_choice, :caller)
+    expect(dispatch_arguments).to include(hash_including(:messages))
+    expect(fixture.requests.size).to eq(1)
+  end
+
   it 'rejects invalid JSON locally without starting a parse repair call' do
     fixture = NativeLogicalReviewFixture.new(route: native_route, limit: native_limit) do |_wire|
       Legion::Settings.loader.settings[:llm][:structured_output] = { retry_on_parse_failure: true, max_retries: 1 }

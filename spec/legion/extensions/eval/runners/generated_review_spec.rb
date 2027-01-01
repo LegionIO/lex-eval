@@ -23,7 +23,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview, 'Mind Growth revie
     expect(result).to include(passed: true, verdict: 'approve', code: '# fixture', spec_code: nil, generation_id: 'trial-1')
     expect(result.dig(:stages, :llm_review)).to include(passed: true, recommendation: 'approve', model: 'configured', provider: nil)
     expect(Legion::LLM).to have_received(:chat).once.with(
-      message: a_string_including('mind_growth', '# fixture'), model: 'configured'
+      messages: [a_hash_including(role: 'user', content: a_string_including('mind_growth', '# fixture'))], model: 'configured'
     )
   end
 

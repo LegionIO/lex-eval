@@ -407,7 +407,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::CodeReview do
           expect(result).to include(passed: true, verdict: 'approve')
           expect(result.dig(:stages, :llm_review)).not_to have_key(:instance)
           expect(result.dig(:stages, :llm_review, :metadata)).to include(request_id: 'req-review')
-          expect(Legion::LLM).to have_received(:chat).once.with(message: a_string_including('Return only a JSON object'), **route)
+          expect(Legion::LLM).to have_received(:chat).once.with(
+            messages: [a_hash_including(role: 'user', content: a_string_including('Return only a JSON object'))], **route
+          )
         end
 
         it 'refuses non-text route identifiers without dispatch' do

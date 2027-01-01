@@ -45,7 +45,7 @@ module Legion
             prompt = build_strict_review_message(review_prompt || default_review_prompt, input, output)
             log.unknown "action=llm_call source=lex-eval operation=agentic_review api=chat input_bytes=#{prompt.bytesize}"
             request = {
-              message:  prompt,
+              messages: [{ role: 'user', content: prompt }],
               model:    model,
               provider: provider
             }
