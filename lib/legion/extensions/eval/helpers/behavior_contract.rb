@@ -69,10 +69,12 @@ module Legion
               control = controls.find { |item| item[:case_id] == row[:case_id] }
               prepare_case(definition: definition, row: row, control: control, source: provenance[:origins])
             end
+            baseline_checks = prepared.flat_map { |row| row[:baseline_checks] }
+            @codec.reject!(reason: :unreproduced_parent_failure) if definition[:parent_ref] && baseline_checks.none? { |check| check[:status] == 'failed' }
             kinds = prepared.map { |row| row[:evidence_kind] }.uniq
             @codec.reject!(reason: :mixed_observation_kinds) unless kinds.size == 1
             { schema_version: 2, definition: definition, verifier: verifier,
-              baseline_checks: prepared.flat_map { |row| row[:baseline_checks] }, evidence_kind: kinds.first }
+              baseline_checks: baseline_checks, evidence_kind: kinds.first }
           end
 
           def validate_contract!(definition:, **)
@@ -227,7 +229,7 @@ module Legion
             valid = row[:shared_parent] == parent && control[:parent_ref] == parent && !row.key?(:absence_ref)
             @codec.reject!(reason: :parent_binding_mismatch) unless valid
             baseline = control_result(definition: definition, reference: parent, expected: expected, source: source)
-            @codec.reject!(reason: :unreproduced_parent_failure) unless baseline[:assessment_status] == 'assessed' && baseline[:verdict] == 'fail'
+            @codec.reject!(reason: :unassessed_parent_evidence) unless baseline[:assessment_status] == 'assessed'
             passed = baseline[:checks].select { |item| item[:status] == 'passed' }.map { |item| item[:id] }
             @codec.reject!(reason: :prior_positive_mismatch) unless passed.sort == row[:prior_positive_check_ids].sort
             baseline[:checks]
@@ -270,9 +272,11 @@ module Legion
             document = independent_material(reference: reference, source: source)[:value]
             valid = document.is_a?(Hash) && document[:observations].is_a?(Array) && document[:observations].all?(Hash)
             @codec.reject!(reason: :invalid_control_evidence) unless valid
-            result = @comparison.evaluate(definition: definition, observations: document[:observations],
+            case_id = definition[:cases].first[:case_id]
+            observations = document[:observations].select { |row| row[:case_id] == case_id }
+            result = @comparison.evaluate(definition: definition, observations: observations,
                                           expected: { definition[:cases].first[:case_id] => expected })
-            result.merge(control_observation_refs: document[:observations].map { |row| @comparison.observation_identity(row: row) })
+            result.merge(control_observation_refs: observations.map { |row| @comparison.observation_identity(row: row) })
           end
 
           def read_observations(definition:, implementation:, implementation_ref:, references:, evidence_kind:, **)

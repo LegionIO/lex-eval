@@ -80,12 +80,22 @@ module Legion
         end
 
         def freeze_check_comparison(plan:, **)
+          return { status: 'unassessed', reason: 'spec_operation_required' } if !@local_spec_runner && (!plan.is_a?(Hash) || plan[:schema_version] != 2)
+
           with_check_comparison { |comparison| comparison.freeze_plan(plan: plan) }
         end
 
         def evaluate_check_vector(plan_id:, arm_id:, case_id:, source:, execution_binding:, **)
+          return { status: 'unassessed', reason: 'spec_operation_required' } unless @local_spec_runner
+
           with_check_comparison do |comparison|
             comparison.evaluate(plan_id: plan_id, arm_id: arm_id, case_id: case_id, source: source, execution_binding: execution_binding)
+          end
+        end
+
+        def evaluate_check_observations(plan_id:, arm_id:, case_id:, observation_refs:, **)
+          with_check_comparison do |comparison|
+            comparison.evaluate_observations(plan_id: plan_id, arm_id: arm_id, case_id: case_id, observation_refs: observation_refs)
           end
         end
 
@@ -109,8 +119,6 @@ module Legion
 
         def with_check_comparison
           require 'legion/extensions/eval/helpers/check_comparison'
-
-          return { status: 'unassessed', reason: 'spec_operation_required' } unless @local_spec_runner
 
           @check_comparison ||= Legion::Extensions::Eval::Helpers::CheckComparison.new(
             root: @opts[:comparison_root], reader: @opts[:execution_reader], evaluator: self

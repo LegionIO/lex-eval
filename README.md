@@ -110,6 +110,22 @@ every comparator and no lost prior positive. Equal totals or equivalent
 implementations tie; regression loses. Early disclosure invalidates blinding.
 Comparison outcomes never approve, publish or adopt code.
 
+Schema 2 uses the same private comparison store with a previously sealed
+`BehaviorContract` definition. `common_pins` contains its `evaluator_ref` and an
+`arm_commitments` map from opaque arm IDs to separate `implementation_ref` and
+`source_set_digest` commitments. The plan repeats the exact frozen cases, a
+complete balanced order, the salted origin commitment and a positive
+`minimum_lead`. An Exec-backed frozen definition is required for this panel.
+`evaluate_check_observations(plan_id:, arm_id:, case_id:, observation_refs:)`
+consumes the already committed, ordered native observations. The existing
+independent material reader and behavior comparator verify each input, output,
+runtime and start identity; Eval does not run the implementation again. A paired
+case contributes one vector and two distinct starts. Every declared vector must
+be sealed before scoring or reveal. The reveal binds both the originating
+implementation and produced source-set digests. Equivalent implementations tie,
+a protected loss vetoes a lead, and a strict lead below `minimum_lead` reports
+`margin_missed`. This optional panel does not change schema-1 enrollments.
+
 When the admitted batch verifier reads candidate source as data and owns its
 public-interface invocation, select the actual operation with
 `Legion::Extensions::Eval::Helpers::SpecRunner.for_batch_verifier`. It preserves exact `generated.rb` bytes but

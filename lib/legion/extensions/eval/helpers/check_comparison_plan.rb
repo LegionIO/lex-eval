@@ -14,13 +14,15 @@ module Legion
           include Legion::Logging::Helper
 
           PLAN_KEYS = %i[arms cases common_pins comparison_id order origin_commitment_sha256 schema_version].freeze
+          PANEL_KEYS = (PLAN_KEYS + [:minimum_lead]).sort.freeze
           CASE_KEYS = %i[case_id control_file mapping_file original_source_sha256 prelude_file prior_positive_check_ids
                          reset_sha256 shared_parent spec_file].freeze
 
-          def initialize(reader:, evidence:, limits:, **)
+          def initialize(reader:, evidence:, limits:, behavior: nil, **)
             @reader = reader
             @evidence = evidence
             @limits = limits
+            @behavior = behavior
             @codec = Legion::Extensions::Eval::Helpers::ComparisonCodec
             valid = limits.is_a?(Hash) && %i[input_bytes max_arms max_cases].all? { |key| limits[key].is_a?(Integer) && limits[key].positive? }
             @codec.reject!(reason: :invalid_comparison_limits) unless valid && limits[:max_arms] >= 2
@@ -44,6 +46,8 @@ module Legion
           end
 
           def prepare(plan:, **)
+            return prepare_panel(plan: plan) if plan.is_a?(Hash) && plan[:schema_version] == 2
+
             @codec.reject!(reason: :invalid_plan) unless plan.is_a?(Hash) && plan.keys.sort_by(&:to_s) == PLAN_KEYS && plan[:schema_version] == 1
             encoded = @codec.encode(value: plan)
             @codec.reject!(reason: :input_too_large) if encoded.bytesize > @limits[:input_bytes]
@@ -60,6 +64,59 @@ module Legion
             prepared = cases.map { |row| prepare_case(row: row, pins: plan[:common_pins]) }
             { input_digest: @codec.digest(value: plan), definition: plan, prepared_cases: prepared,
               frozen_at: Time.now.utc.iso8601(6), native_pid: ::Process.pid, reader_identity: reader_identity }
+          end
+
+          def prepare_panel(plan:, **)
+            @codec.reject!(reason: :invalid_plan) unless plan.keys.sort_by(&:to_s) == PANEL_KEYS
+            encoded = @codec.encode(value: plan)
+            @codec.reject!(reason: :input_too_large) if encoded.bytesize > @limits[:input_bytes]
+            plan = json_load(encoded)
+            validate_panel!(plan: plan)
+            { input_digest: @codec.digest(value: plan), definition: plan, prepared_cases: [],
+              frozen_at: Time.now.utc.iso8601(6), native_pid: ::Process.pid, reader_identity: reader_identity }
+          end
+
+          def validate_panel!(plan:, **)
+            arms, cases = plan.values_at(:arms, :cases)
+            @codec.reject!(reason: :invalid_arms) unless valid_arms?(arms: arms)
+            @codec.reject!(reason: :invalid_cases) unless valid_panel_cases?(cases: cases)
+            @codec.reject!(reason: :invalid_attempt_order) unless valid_order?(order: plan[:order], arms: arms, cases: cases)
+            @codec.reject!(reason: :invalid_origin_commitment) unless @codec.checksum?(value: plan[:origin_commitment_sha256]) &&
+                                                                      identifier?(value: plan[:comparison_id])
+            lead = plan[:minimum_lead]
+            @codec.reject!(reason: :invalid_minimum_lead) unless lead.is_a?(Integer) && lead.positive? && lead <= cases.size
+            validate_panel_pins!(pins: plan[:common_pins], arms: arms)
+            validate_panel_definition!(pins: plan[:common_pins], cases: cases)
+          end
+
+          def valid_panel_cases?(cases:, **)
+            cases.is_a?(Array) && cases.size.between?(1, @limits[:max_cases]) &&
+              cases.all? { |row| row.is_a?(Hash) && identifier?(value: row[:case_id]) } &&
+              cases.map { |row| row[:case_id] }.uniq.size == cases.size
+          end
+
+          def validate_panel_pins!(pins:, arms:, **)
+            @codec.reject!(reason: :invalid_common_pins) unless pins.is_a?(Hash) && pins.keys.sort == %i[arm_commitments evaluator_ref]
+            commitments = pins[:arm_commitments]
+            @codec.reject!(reason: :invalid_arm_commitments) unless commitments.is_a?(Hash) && commitments.keys.map(&:to_s).sort == arms.sort
+            commitments.each_value do |item|
+              valid = item.is_a?(Hash) && item.keys.sort == %i[implementation_ref source_set_digest] &&
+                      reference?(value: item[:implementation_ref]) && @codec.checksum?(value: item[:source_set_digest])
+              @codec.reject!(reason: :invalid_arm_commitments) unless valid
+            end
+            @codec.reject!(reason: :invalid_evaluator_reference) unless reference?(value: pins[:evaluator_ref])
+          end
+
+          def validate_panel_definition!(pins:, cases:, **)
+            frozen = @behavior.read(reference: pins[:evaluator_ref])
+            definition = frozen[:payload] && frozen[:payload][:definition]
+            valid = frozen[:digest] == pins[:evaluator_ref][:digest] && definition.is_a?(Hash) && definition[:schema_version] == 2 &&
+                    @codec.encode(value: definition[:cases]) == @codec.encode(value: cases) && cases.size <= @limits[:max_cases]
+            @codec.reject!(reason: :invalid_panel_definition) unless valid && frozen[:payload][:evidence_kind] == 'exec'
+          end
+
+          def reference?(value:, **)
+            value.is_a?(Hash) && identifier?(value: value[:reference]) && @codec.checksum?(value: value[:digest])
           end
 
           def reader_identity(**)
