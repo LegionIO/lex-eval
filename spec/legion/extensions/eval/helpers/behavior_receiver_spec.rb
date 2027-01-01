@@ -1,0 +1,92 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'legion/extensions/eval/helpers/behavior_receiver'
+
+RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
+  let(:commits) { [] }
+  let(:owner) do
+    instance = Object.new
+    instance.instance_variable_set(:@commits, commits)
+    instance.define_singleton_method(:commit_material) do |**arguments|
+      instance_variable_get(:@commits) << arguments
+      { success: true, reference: 'next-input', digest: 'n' * 64, byte_length: arguments[:bytes].bytesize }
+    end
+    instance
+  end
+  let(:schema) do
+    Module.new do
+      def self.bytes(value:, **)
+        Legion::JSON.dump(value)
+      end
+    end
+  end
+  let(:receiver) do
+    described_class.new.tap do |instance|
+      instance.instance_variable_set(:@owner, owner)
+      instance.instance_variable_set(:@schema, schema)
+      instance.instance_variable_set(:@scope_ref, 'scope-1')
+      instance.instance_variable_set(:@operation_id, 'grade-1')
+      instance.instance_variable_set(:@task_context, { task_id: 17 })
+      instance.instance_variable_set(:@assignment, assignment)
+    end
+  end
+  let(:assignment) do
+    {
+      action:                    'grade',
+      project_ref:               'project-1',
+      request_ref:               'request-1',
+      request_revision:          3,
+      request_digest:            'r' * 64,
+      construction_policy:       'independently_assessed',
+      candidate_ref:             'candidate-1',
+      candidate_digest:          'c' * 64,
+      terminal_selection:        'declared_terminal',
+      terminal_selection_ref:    'selection-1',
+      terminal_selection_digest: 's' * 64
+    }
+  end
+  let(:operation) do
+    {
+      action:             'downstream',
+      destination:        { function_id: 42 },
+      input_ref:          'next-input',
+      materials:          ['candidate-1'],
+      effect_receipt_ref: 'downstream-effect',
+      outputs:            {}
+    }
+  end
+  let(:slot) { { role: 'assignment', expected_absence: true } }
+  let(:receipt) { { reference: 'eval-effect', digest: 'e' * 64 } }
+  let(:assessment) { { reference: 'assessment-1', digest: 'a' * 64 } }
+
+  it 'carries the immutable generic selection and adds the committed grade evidence' do
+    result = receiver.send(:commit_next, receipt: receipt, assessment: assessment, selected: 'downstream-1', operation: operation, slot: slot)
+
+    expect(result).to include(success: true, next: { scope_ref: 'scope-1', operation_id: 'downstream-1', input_ref: 'next-input', input_digest: 'n' * 64 })
+    value = Legion::JSON.load(commits.fetch(0).fetch(:bytes))
+    expect(value).to include(
+      construction_policy:       'independently_assessed',
+      candidate_ref:             'candidate-1',
+      candidate_digest:          'c' * 64,
+      terminal_selection:        'declared_terminal',
+      terminal_selection_ref:    'selection-1',
+      terminal_selection_digest: 's' * 64,
+      assessment_ref:            'assessment-1',
+      assessment_digest:         'a' * 64,
+      predecessor_effect_ref:    'eval-effect',
+      predecessor_effect_digest: 'e' * 64
+    )
+    expect(value).not_to include(:input_ref, :materials)
+  end
+
+  it 'does not add an assessment commitment for a non-grade assignment' do
+    receiver.instance_variable_set(:@assignment, assignment.merge(action: 'freeze_checks'))
+
+    receiver.send(:commit_next, receipt: receipt, assessment: assessment, selected: 'downstream-1', operation: operation, slot: slot)
+
+    value = Legion::JSON.load(commits.fetch(0).fetch(:bytes))
+    expect(value).to include(terminal_selection: 'declared_terminal')
+    expect(value).not_to include(:assessment_ref, :assessment_digest)
+  end
+end

@@ -839,6 +839,12 @@ ambiguous binding retains the current material/effect and returns its specific
 hold without `next` bytes or another judgment. Only the installed relationship
 can dispatch the successor.
 
+For a declared post-grade successor, Eval copies the immutable request's
+`construction_policy`, candidate reference/digest and terminal-selection
+commitments unchanged, then adds its own committed assessment reference/digest.
+It does not inspect or choose a terminal target; an installed workflow consumes
+the declared selection and routes the committed successor input.
+
 Pinned review qualification also depends on the actual Legion LLM contract.
 Published core LLM 0.16.41 forwards structured helper options, but its request
 normalizer does not enforce the instance/maximum-attempt pins and its structured

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.61] - 2027-01-01
+
+### Fixed
+- Preserve Developer-declared candidate, construction-policy and terminal-selection commitments in a post-grade successor assignment, then add Eval's committed assessment reference and digest without selecting a destination.
+
 ## [0.3.60] - 2027-01-01
 
 ### Fixed
