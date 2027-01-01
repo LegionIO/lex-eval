@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/eval/version'
+require 'legion/extensions/eval/settings'
 require 'legion/extensions/eval/evaluators/base'
 require 'legion/extensions/eval/evaluators/llm_judge'
 require 'legion/extensions/eval/evaluators/code_evaluator'
@@ -32,6 +33,10 @@ module Legion
 
       def self.remote_invocable?(**)
         false
+      end
+
+      def self.data_required?(**)
+        settings[:runners][:behavior][:enabled] == true
       end
     end
   end

@@ -729,8 +729,97 @@ of the component name. Eval consumes the collector's provenance and removes path
 metadata on a real provenance downgrade; path spelling does not change CI grades.
 
 The existing implicit fixture comparison and candidate environment aliases remain
-for current consumers. Their replacement belongs to the later consumer migration;
-this maintenance release adds no managed assessment endpoint or schema.
+for current consumers until their actual input and frozen-suite cutover is
+reconciled. Schema-1 comparison records keep their original bytes, criteria,
+first attempts and replay identities.
+
+## Independent recorded-data assessment
+
+Schema 2 compares previously observed data with independently supplied expected
+values. It does not invoke source, RSpec, a shell, a model or the predictor again.
+The generic calculation and local record helpers need no Developer, GAIA, Growth
+or Synapse installation. Managed project custody is an optional receiver contract;
+its relationships remain inactive until the actual compatible owners are deployed.
+
+`BehaviorComparison.evaluate(definition:, observations:, expected:)` accepts the
+following finite data projection. The complete frozen definition also retains its
+scope, behavior, parent or evidenced absence, policy, verifier, public-input,
+expected-data, control and reset commitments.
+
+```ruby
+definition = {
+  schema_version: 2,
+  obligations: [{ id: 'required-fields', case_id: 'case-one', required: true }],
+  protected_check_ids: [],
+  cases: [{ case_id: 'case-one', comparator: { type: 'exact_set' },
+            public_input_refs: [input_reference], prior_positive_check_ids: [] }]
+}
+observations = [{ case_id: 'case-one', public_input_ref: input_reference,
+                  execution_ref: original_exec_start_id, output: ['owner', 'region'] }]
+expected = { 'case-one' => [['region', 'owner']] }
+```
+
+Each unique frozen obligation earns at most one check. `exact_object` compares
+JSON types, complete object keys and values, and ordered arrays. Integer and
+Float values remain distinct. Optional `signed_zero_pointers` uses JSON pointers
+to preserve a declared zero sign. `exact_set` compares complete sets of unique,
+nonblank strings. Duplicate output members fail.
+
+`invariant_pair` binds two ordered public inputs and distinct original observations.
+Both independently expected outputs must match, followed by the declared
+`relation`: `equal`, `set_equal` or `numeric_affine`. A relation names `left` and
+`right` JSON pointers. The affine relation also declares finite `multiplier` and
+`offset`, and checks `right = left * multiplier + offset` without a tolerance or
+executable expression. Missing pointers, unknown operators, invalid controls and
+incomplete evidence are unassessed; complete wrong answers fail.
+
+An `execution_ref` identifies a genuine parent-observed Exec start. External
+predictions instead retain their original observation and consumption references,
+with no invented child, runtime or task identity. Expected values and provenance
+remain inspectable ordinary evaluation material while staying outside the
+candidate's actual authoring and execution inputs.
+
+Local `BehaviorContract` callers select their configured record root and reader
+explicitly. Managed jobs use only the server's optional `comparison_root`, scoped
+by the verified native tenant, scope and operation. An absent configured owner
+returns `evaluator_unavailable`; a job cannot choose a path or alternate store.
+
+A fleet freeze also commits its original authenticated definition and identity as
+immutable material at the existing Developer owner. A different daemon grades
+that exact reference and digest through the shared material owner, including when
+the originating daemon is offline. A local file alone does not establish fleet
+availability. Grade never re-freezes a definition or reconstructs missing source
+provenance. The selected receiver therefore requires access to the same existing
+Developer custody records; generic local clients keep their existing dependencies.
+
+The managed subscription uses the native
+`extensions.eval.runners.behavior.enabled` admission setting, default `false`.
+`remote_invocable` controls routing separately. There is no additional behavior
+enable flag, actor timer, HTTP route or MCP tool. The selected Host must honor
+native actor/runner admission before subscription construction and preparation;
+the published 1.9.52 development fixture establishes metadata interfaces only.
+Current local Host support is qualified separately from an application gem merge.
+
+The immutable assignment points to `definition_ref`/`definition_digest` for freeze.
+The complete definition contains its original verifier reference. Grade uses
+`evaluator_ref`/`evaluator_digest`, `implementation_ref`/`implementation_digest`
+and ordered `observation_refs`. References never choose an adapter, credential or
+record root. Source and control bytes are authenticated through original immutable
+custody; reference aliases and known proposer-produced criteria remain unassessed.
+No second source marker, permission record or independent-source service is used.
+
+Developer 0.1.7 supports the known-digest material lifecycle. Lost write-ACK
+recovery requires its qualified 0.1.8 output reader; an older receiver holds that
+uncertainty. A negative or unassessed judgment can still be a completed material
+publication. Its effect receipt binds only the actual material ACK and native
+task identity, with richer JSON data remaining in the material bytes.
+
+A terminal operation with no selected successor makes no Tasker call. A declared
+successor requires Tasker's native `next_assignment` read (0.4.17 interface), the
+original bound graph and the exact declared destination Function ID. Missing or
+ambiguous binding retains the current material/effect and returns its specific
+hold without `next` bytes or another judgment. Only the installed relationship
+can dispatch the successor.
 
 Pinned review qualification also depends on the actual Legion LLM contract.
 Published core LLM 0.16.41 forwards structured helper options, but its request
@@ -744,7 +833,13 @@ change neither regrades them nor turns requested controls into execution proof.
 
 ## Development
 
-The development bundle uses a sibling Exec checkout when available, or the published gem otherwise. CI resolves published Exec 0.1.25 or later for tests and dependency audit, including the native macOS matrix. Candidate execution requires the native macOS seatbelt runtime. Linux runs verify that unavailable isolation refuses execution, and the macOS matrix runs the full suite with the real boundary.
+The ordinary development bundle uses released Data 1.11.26, Exec 0.1.25 and
+Host 1.9.52 interfaces. The optional native custody lane selects immutable
+Developer 0.1.8 and compatible GitHub source checkpoints; Developer's actual
+dependency requires published Exec 0.1.27 in that lane. These are test-only
+inputs, with no reverse runtime application dependency. Candidate execution
+requires the native macOS seatbelt runtime. Linux verifies refusal when isolation
+is unavailable; the native macOS matrix runs the full suite with the real boundary.
 
 ```bash
 bundle install

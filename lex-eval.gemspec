@@ -23,7 +23,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'legion-crypt',     '>= 1.4.9'
   # Canary technical-findings also requires the host lex-tasker persistence
   # revision documented in README; it is not a standalone gem dependency.
-  spec.add_dependency 'legion-data',      '>= 1.6.10'
+  spec.add_dependency 'legion-data',      '>= 1.11.26'
   spec.add_dependency 'legion-json',      '>= 1.2.1'
   spec.add_dependency 'legion-logging',   '>= 1.5.0'
   spec.add_dependency 'legion-settings',  '>= 1.4.5'

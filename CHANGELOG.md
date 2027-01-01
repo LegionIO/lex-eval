@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.56] - 2027-01-01
+
+### Added
+- Compare independently supplied schema-2 observations as data without another candidate, suite or model invocation. Preserve immutable definitions, independent expected-data commitments, complete wrong results, protected losses and unassessed evidence.
+- Add dormant native freeze/grade operations using optional Developer material custody and genuine material-effect identities. Keep original client APIs, schema-1 records and published fixture/environment protocols through consumer cutover.
+- Preserve distinct Exec starts and external prediction/consumption provenance. Unavailable receiver or successor bindings retain committed evidence without another execution, alternate store or fabricated next input.
+
+### Changed
+- Qualify named Local model ownership against published Data 1.11.26 and remove obsolete source-companion Data selection from development and CI.
+
 ## [0.3.55] - 2026-12-31
 
 ### Fixed
