@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.57] - 2027-01-01
+
+### Fixed
+- Classify complete wrong paired-output shapes as failed behavior after independently validating the frozen relation and pointers. Contradictory expected relations remain unassessed setup rather than candidate failure.
+
 ## [0.3.56] - 2027-01-01
 
 ### Added

@@ -67,8 +67,10 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorComparison do
     expect(compare(actual: duplicate, expected: [{ value: 3 }, { value: 7 }], contract: contract)).to include(verdict: 'unassessed')
     fixed = [pair.first, pair.last.merge(output: { value: 3 })]
     expect(compare(actual: fixed, expected: [{ value: 3 }, { value: 7 }], contract: contract)).to include(verdict: 'fail')
+    wrong_shape = [pair.first, pair.last.merge(output: { other: 7 })]
+    expect(compare(actual: wrong_shape, expected: [{ value: 3 }, { value: 7 }], contract: contract)).to include(verdict: 'fail')
     contract[:cases].first[:comparator][:relation][:offset] = 0
-    expect(compare(actual: pair, expected: [{ value: 3 }, { value: 7 }], contract: contract)).to include(verdict: 'fail')
+    expect(compare(actual: pair, expected: [{ value: 3 }, { value: 7 }], contract: contract)).to include(verdict: 'unassessed')
   end
 
   it 'uses escaped JSON pointers and explicit zero sign without executable relations' do

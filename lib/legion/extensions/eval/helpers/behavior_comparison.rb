@@ -101,14 +101,19 @@ module Legion
                         reject!(reason: :invalid_expected_data) unless exact_set?(value: wanted.first)
                         exact_set?(value: actual.first) && actual.first.sort == wanted.first.sort
                       else
-                        pairs = actual.zip(wanted)
-                        equal = pairs.all? do |left, right|
-                          exact_object?(left: left, right: right) && signed_zero_equal?(left: left, right: right, comparator: comparator)
-                        end
-                        relation = comparator[:type] != 'invariant_pair' || relation_matches?(values: actual, relation: comparator[:relation])
-                        equal && relation
+                        compare_objects(actual: actual, wanted: wanted, comparator: comparator)
                       end
             matched ? 'passed' : 'failed'
+          end
+
+          def compare_objects(actual:, wanted:, comparator:, **)
+            wanted.each { |value| signed_zero_equal?(left: value, right: value, comparator: comparator) }
+            paired = comparator[:type] == 'invariant_pair'
+            reject!(reason: :invalid_expected_relation) if paired && !relation_matches?(values: wanted, relation: comparator[:relation])
+            equal = actual.zip(wanted).all? do |left, right|
+              exact_object?(left: left, right: right) && signed_zero_equal?(left: left, right: right, comparator: comparator)
+            end
+            equal && (!paired || relation_matches?(values: actual, relation: comparator[:relation]))
           end
 
           def case_outcome(row:, observations:, expected:, **)
