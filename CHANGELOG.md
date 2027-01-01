@@ -4,6 +4,7 @@
 
 ### Added
 - Extend immutable blind comparison with schema-2 recorded-observation panels, ordered vectors, separate implementation/source-set commitments and predeclared lead margins. Reuse independent behavior assessment and native Exec receipt validation without executing the candidate in Eval.
+- Prepare schema-2 panel material outside the immutable-record lock, then recheck the plan under the lock before sealing or replaying it.
 
 ### Fixed
 - Reproduce a failing parent across the whole frozen definition while retaining already passing cases as protected checks. Keep schema-1 comparison records and published fixture/source delivery until affected consumers finish their cutover.

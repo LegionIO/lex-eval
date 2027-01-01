@@ -222,6 +222,16 @@ RSpec.describe Legion::Extensions::Eval::Client, 'recorded observation panel', i
     expect(result).to include(status: 'unassessed', reason: 'execution_reader_required')
   end
 
+  it 'replays a sealed plan without rereading unavailable independent material' do
+    frozen = plan
+    first = client.freeze_check_comparison(plan: frozen)
+    expect(first).to include(status: 'sealed')
+    @materials.clear
+    expect(client.freeze_check_comparison(plan: frozen)).to eq(first)
+    changed = frozen.merge(minimum_lead: 2)
+    expect(client.freeze_check_comparison(plan: changed)).to include(status: 'unassessed', reason: 'immutable_plan_conflict')
+  end
+
   it 'reports a strict lead without treating the panel as authority to adopt' do
     @plan = plan
     @sealed = client.freeze_check_comparison(plan: @plan)

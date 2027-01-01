@@ -31,6 +31,8 @@ module Legion
 
           def freeze_plan(plan:, **)
             log.debug 'operation=freeze_comparison status=received'
+            return freeze_panel(plan: plan) if plan.is_a?(Hash) && plan[:schema_version] == 2
+
             @store.synchronize do
               previous = @store.read(name: 'plan.json')
               if previous
@@ -39,6 +41,24 @@ module Legion
               end
               plan_result(record: @store.write(name: 'plan.json', payload: @plan_helper.prepare(plan: plan)))
             end
+          end
+
+          def freeze_panel(plan:, **)
+            previous = @store.synchronize { @store.read(name: 'plan.json') }
+            return frozen_panel_result(record: previous, plan: plan) if previous
+
+            prepared = @plan_helper.prepare(plan: plan)
+            @store.synchronize do
+              previous = @store.read(name: 'plan.json')
+              return frozen_panel_result(record: previous, plan: plan) if previous
+
+              plan_result(record: @store.write(name: 'plan.json', payload: prepared))
+            end
+          end
+
+          def frozen_panel_result(record:, plan:, **)
+            @codec.reject!(reason: :immutable_plan_conflict) unless record[:payload][:input_digest] == @codec.digest(value: plan)
+            plan_result(record: record)
           end
 
           def evaluate(plan_id:, arm_id:, case_id:, source:, execution_binding:, **)
