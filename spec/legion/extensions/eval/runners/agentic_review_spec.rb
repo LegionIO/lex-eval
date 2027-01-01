@@ -29,7 +29,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(logger).to have_received(:unknown).once.with(a_string_including('action=llm_call', 'source=lex-eval', 'operation=agentic_review',
                                                                              'api=chat'))
       expect(Legion::LLM).to have_received(:chat).once.with(
-        message: a_string_including('query', 'answer', 'Return only a JSON object'), model: nil, provider: nil
+        message: a_string_including('query', 'answer', 'Return only a JSON object')
       )
     end
 

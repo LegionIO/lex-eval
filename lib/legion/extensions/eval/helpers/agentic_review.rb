@@ -108,12 +108,13 @@ module Legion
             { reviewed: false, reason: "experiment error: #{e.message}" }
           end
 
-          # Public typed-response contract; the helper API cannot provide this receipt.
-          # rubocop:disable Legion/HelperMigration/DirectLlm
           def dispatch_review(request:, **)
+            # Public typed-response contract; the helper API cannot provide this receipt.
+            # rubocop:disable Legion/HelperMigration/DirectLlm
+            request = request.compact
             Legion::LLM.chat(**request)
+            # rubocop:enable Legion/HelperMigration/DirectLlm
           end
-          # rubocop:enable Legion/HelperMigration/DirectLlm
 
           # The review response is deliberately parsed from the public typed chat content.
           # rubocop:disable Legion/HelperMigration/DirectJson
