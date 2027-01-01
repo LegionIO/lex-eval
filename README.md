@@ -42,24 +42,25 @@ temporary files and a private HOME are not an OS sandbox for arbitrary code.
 This API does not change `review_generated`, create owner approval, publish a
 product, or establish the separate authenticated blind-comparison contract.
 
-A logical `review_models` pin contains `provider`, `instance`, `model`,
-`max_tokens` and `maximum_attempts: 1`. The optional native producer must implement
-the complete logical review API (Legion LLM 0.16.91 or later, qualified through
-the native pipeline). Published core 0.16.41 remains unsupported for mandatory
-pins; ordinary grading and metadata-only requests still work.
+A logical `review_models` pin contains `provider`, `instance` and `model`.
+Legacy `max_tokens` route data remains accepted for compatibility, but Eval does
+not pass it to the model or claim an output cap from it. A requested
+`maximum_attempts` remains unsupported: public chat does not establish a physical
+attempt bound, so Eval refuses that guarantee rather than inventing one.
 
-Bounded review requires the existing native structured-output policy to already
-have `retry_on_parse_failure: false` and `max_retries: 0`. Eval retains that
-thread-scoped policy through the synchronous `llm_structured` call, so a later
-global configuration change cannot start a fresh JSON repair request. It does
-not alter provider transport retries. One logical Router attempt does not mean
-one physical HTTP submission, and this API does not qualify a physical trial.
+Logical review uses public `Legion::LLM.chat` from released legion-llm 0.16.41 or
+later. It makes a plain chat request with normal eligible tools, asks for JSON in
+the review prompt, and strictly parses and validates that returned content locally.
+Eval does not add a JSON-schema requirement, helper wrapper, tool suppression,
+output cap or internal caller identity. One logical Router attempt still does not
+prove one physical provider submission.
 
-The actual outer native receipt must identify the request, selected route,
-complete terminal stop, token usage and requested/effective output ceiling.
-Missing or mismatched facts remain unassessed with no fallback or reroll.
-Requested pins and model-generated receipt/control fields are never execution
-evidence. Existing immutable records keep their original identities and outcomes.
+For a controlled route, Eval accepts only actual terminal facts from the typed
+response: a non-empty request ID, exact selected provider/instance/model routing,
+a terminal stop, and positive output-token usage. It never derives an
+`output_limit`, model revision or other receipt field. Missing or mismatched facts
+remain unassessed with no fallback or reroll; requested pins are not evidence.
+Existing immutable records keep their original identities and outcomes.
 
 `include_metadata: true` remains an ordinary optional response option through
 review, escalation and experiment calls. CodeReview requests native receipts;

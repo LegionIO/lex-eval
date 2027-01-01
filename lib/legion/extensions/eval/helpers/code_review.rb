@@ -11,7 +11,7 @@ module Legion
           include Legion::Logging::Helper
           include Legion::Settings::Helper
 
-          PINNED_ROUTE_KEYS = %i[provider instance model max_tokens maximum_attempts].freeze
+          PINNED_ROUTE_KEYS = %i[provider instance model].freeze
           PINNED_CONTROL_KEYS = %i[instance max_tokens maximum_attempts].freeze
 
           def initialize(spec_runner: nil, measured_review_context: false, **)
@@ -122,8 +122,7 @@ module Legion
           end
 
           def native_logical_review_enabled?(validation:, **)
-            validation && validation[:llm_review] && Legion::Extensions::Eval::Helpers::NativeReview.available? &&
-              Legion::Extensions::Eval::Helpers::NativeReview.retry_bound?
+            validation && validation[:llm_review] && Legion::Extensions::Eval::Helpers::NativeReview.available?
           end
 
           def review_project_file(code:, context:, runner:, **)
@@ -217,8 +216,6 @@ module Legion
             return 'pinned review route provider, instance and model must be non-empty text' unless
               %i[provider instance model].all? { |key| (route[key].is_a?(String) || route[key].is_a?(Symbol)) && !blank_review_pin?(route[key]) }
             return 'pinned review route model must be an exact model name, not a routing alias' if auto_routing_model?(route[:model])
-            return 'pinned review route max_tokens must be a positive integer' unless route[:max_tokens].is_a?(Integer) && route[:max_tokens].positive?
-            return 'pinned review route maximum_attempts must be 1' unless route[:maximum_attempts] == 1
 
             nil
           end
@@ -315,7 +312,7 @@ module Legion
 
             end
 
-            controls = normalized ? normalized.slice(:instance, :max_tokens, :maximum_attempts) : {}
+            controls = normalized ? normalized.slice(:instance) : {}
             result = Legion::Extensions::Eval::Runners::AgenticReview.review_output(
               input:            context,
               output:           code,

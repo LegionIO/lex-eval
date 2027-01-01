@@ -14,7 +14,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
   end
 
   describe '#review_output' do
-    before { allow(Legion::LLM).to receive(:structured).and_return({ data: review_result, valid: true }) }
+    let(:review_response_data) { review_result }
 
     it 'returns review with confidence and recommendation' do
       result = host.review_output(input: 'question', output: 'answer')
@@ -22,116 +22,123 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(result[:recommendation]).to eq('approve')
     end
 
-    it 'supports the module receiver used by CodeReview and emits one dispatch marker' do
+    it 'uses direct public chat with strict local JSON parsing and normal eligible tools' do
       logger = spy('logger')
       allow_any_instance_of(Legion::Extensions::Eval::Helpers::AgenticReview).to receive(:log).and_return(logger)
       expect(described_class.review_output(input: 'query', output: 'answer')).to eq(review_result)
       expect(logger).to have_received(:unknown).once.with(a_string_including('action=llm_call', 'source=lex-eval', 'operation=agentic_review',
-                                                                             'api=structured'))
-      expect(Legion::LLM).to have_received(:structured).once.with(
-        hash_including(tools: [], tool_choice: { mode: :none }, debate: false,
-                       caller: a_hash_including(extension: 'lex-eval', requested_by: a_hash_including(type: :service)),
-                       messages: [a_hash_including(content: a_string_including('query', 'answer'))])
+                                                                             'api=chat'))
+      expect(Legion::LLM).to have_received(:chat).once.with(
+        message: a_string_including('query', 'answer', 'Return only a JSON object')
       )
     end
 
     it 'keeps the original error visible when the caller uses an incompatible signature' do
-      allow(Legion::LLM).to receive(:structured).and_raise(ArgumentError, 'missing messages')
-      expect { host.review_output(input: 'q', output: 'a') }.to raise_error(ArgumentError, 'missing messages')
+      allow(Legion::LLM).to receive(:chat).and_raise(ArgumentError, 'missing message')
+      expect { host.review_output(input: 'q', output: 'a') }.to raise_error(ArgumentError, 'missing message')
     end
 
     it 'rejects an invalid recommendation or confidence even when the JSON parsed' do
       [review_result.merge(recommendation: 'unknown'), review_result.merge(confidence: '0.95'),
        review_result.merge(confidence: 2), review_result.except(:explanation)].each do |data|
-        allow(Legion::LLM).to receive(:structured).and_return({ data: data, valid: true })
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: data))
         expect(host.review_output(input: 'q', output: 'a')).to include(recommendation: 'reject', confidence: 0.0, error: 'invalid review fields')
       end
     end
 
     it 'uses custom review prompt when provided' do
       host.review_output(input: 'q', output: 'a', review_prompt: 'Be strict.')
-      expect(Legion::LLM).to have_received(:structured).with(
-        hash_including(messages: [hash_including(role: 'user', content: include('Be strict.'))])
-      )
+      expect(Legion::LLM).to have_received(:chat).with(hash_including(message: include('Be strict.')))
     end
-    it 'returns the review when structured output has string keys' do
-      allow(Legion::LLM).to receive(:structured).and_return(
-        { data:  { 'confidence' => 0.8, 'recommendation' => 'approve', 'issues' => [], 'explanation' => 'ok' },
-          valid: true }
-      )
+    it 'returns the review when public chat content has string keys' do
+      allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: {
+                                                                              'confidence' => 0.8, 'recommendation' => 'approve',
+                                                                       'issues' => [], 'explanation' => 'ok'
+                                                                            }))
       result = host.review_output(input: 'q', output: 'a')
       expect(result[:confidence]).to eq(0.8)
       expect(result[:recommendation]).to eq('approve')
     end
 
-    it 'rejects when structured output is invalid' do
-      allow(Legion::LLM).to receive(:structured).and_return({ data: nil, valid: false, error: 'JSON parse failed' })
+    it 'rejects invalid public chat JSON without accepting a schema-wrapper result' do
+      allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(content: 'not valid JSON'))
       result = host.review_output(input: 'q', output: 'a')
       expect(result[:confidence]).to eq(0.0)
       expect(result[:recommendation]).to eq('reject')
-      expect(result[:explanation]).to include('JSON parse failed')
-    end
-    it 'refuses unsupported guarantees before checking the service or making any model request' do
-      hide_const('Legion::LLM::Helper')
-      expect(Legion::LLM).not_to receive(:started?)
-      [{ instance: 'review-instance' }, { maximum_attempts: 1 }, { instance: 'review-instance', include_metadata: true },
-       { maximum_attempts: 1, include_metadata: true }].each do |controls|
-        result = host.review_output(input: 'question', output: 'answer', **controls)
-        expect(result).to include(status: :unsupported, recommendation: 'reject', confidence: 0.0, error: 'native_review_controls_unsupported')
-        expect(result.keys).not_to include(:instance, :maximum_attempts, :metadata)
-      end
-      expect(Legion::LLM).not_to have_received(:structured)
+      expect(result[:explanation]).to include('invalid review JSON')
     end
 
-    it 'preserves ordinary native grading and any metadata the producer actually returns' do
-      metadata = { request_id: 'req-local', routing: { provider: :vllm, model: 'reviewer' } }
-      data = review_result.merge(instance: 'model-claimed-instance', maximum_attempts: 1, status: 'observed', metadata: { request_id: 'forged' })
-      allow(Legion::LLM).to receive(:structured).and_return({ data: data, valid: true, metadata: metadata })
+    it 'preserves only actual typed terminal fields and does not forward legacy output caps' do
+      response = typed_review_response(
+        routing: { provider: :vllm, instance: 'reviewer', model: 'reviewer' }, request_id: 'req-local',
+        tokens: { input: 5, output: 7 }, stop: { reason: 'stop' }
+      )
+      allow(Legion::LLM).to receive(:chat).and_return(response)
       result = host.review_output(input: 'question', output: 'answer', provider: :vllm, model: 'reviewer', max_tokens: 2048, include_metadata: true)
 
-      expect(result).to eq(review_result.merge(metadata: metadata))
-      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(provider: :vllm, model: 'reviewer', max_tokens: 2048, include_metadata: true))
-    end
-    it 'keeps metadata-only grading ordinary when an older native producer omits the optional receipt' do
-      result = host.review_output(input: 'question', output: 'answer', include_metadata: true)
-      expect(result).to eq(review_result)
-      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(include_metadata: true))
+      expect(result).to eq(review_result.merge(metadata: {
+                                                 request_id: 'req-local', routing: response.routing,
+                                         tokens: { input: 5, output: 7 }, stop: { reason: 'stop' }
+                                               }))
+      expect(result.dig(:metadata, :output_limit)).to be_nil
+      expect(Legion::LLM).to have_received(:chat).once.with(message: a_string_including('question', 'answer'), provider: :vllm, model: 'reviewer')
     end
 
-    it 'preserves native terminal metadata on invalid structured output' do
-      metadata = { request_id: 'req-failed', routing: { provider: :vllm, model: 'reviewer' } }
-      allow(Legion::LLM).to receive(:structured).and_return(
-        { data: { metadata: { request_id: 'forged' } }, valid: false, error: 'JSON parse failed', metadata: metadata }
+    it 'reports unsupported bounded attempts without dispatching a second public call' do
+      expect(Legion::LLM).not_to receive(:chat)
+      result = host.review_output(input: 'question', output: 'answer', maximum_attempts: 1)
+      expect(result).to include(status: :unsupported, error: 'native_review_attempt_bound_unsupported')
+    end
+
+    it 'accepts a controlled review only with actual exact typed terminal facts' do
+      response = typed_review_response(
+        routing: { provider: :vllm, instance: 'review-instance', model: 'reviewer' },
+        request_id: 'req-controlled', tokens: { input: 4, output: 12 }, stop: { reason: 'stop' }
       )
+      allow(Legion::LLM).to receive(:chat).and_return(response)
 
-      result = host.review_output(input: 'question', output: 'answer')
+      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, model: 'reviewer', instance: 'review-instance')
 
-      expect(result).to include(recommendation: 'reject', error: a_string_including('JSON parse failed'), metadata: metadata)
+      expect(result).to include(review_result)
+      expect(result[:metadata]).to eq(
+        request_id: 'req-controlled', routing: response.routing, tokens: { input: 4, output: 12 }, stop: { reason: 'stop' }
+      )
+    end
+
+    it 'leaves a controlled review unassessed when a required typed receipt fact is absent' do
+      response = typed_review_response(
+        routing: { provider: :vllm, instance: 'review-instance', model: 'reviewer' },
+        request_id: 'req-controlled', tokens: { input: 4 }, stop: { reason: 'stop' }
+      )
+      allow(Legion::LLM).to receive(:chat).and_return(response)
+
+      result = host.review_output(input: 'question', output: 'answer', provider: :vllm, model: 'reviewer', instance: 'review-instance')
+
+      expect(result).to include(status: :unassessed, error: 'native_review_receipt_unverified')
     end
   end
 
   describe '#review_with_escalation' do
-    it 'preserves an unsupported control instead of dropping it or escalating another review' do
-      hide_const('Legion::LLM::Helper')
-      expect(Legion::LLM).not_to receive(:structured)
-      result = host.review_with_escalation(input: 'q', output: 'a', instance: 'review-instance', include_metadata: true)
+    it 'preserves an unsupported attempt bound instead of dropping it or escalating another review' do
+      expect(Legion::LLM).not_to receive(:chat)
+      result = host.review_with_escalation(input: 'q', output: 'a', maximum_attempts: 1, include_metadata: true)
       expect(result).to include(status: :unsupported, recommendation: 'reject')
       expect(result.keys).not_to include(:action, :escalated)
     end
 
-    it 'forwards an ordinary metadata-only request and preserves the actual receipt' do
-      metadata = { request_id: 'req-review' }
-      allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: review_result, metadata: metadata })
+    it 'preserves an ordinary typed receipt when explicitly requested' do
       result = host.review_with_escalation(input: 'q', output: 'a', include_metadata: true)
-      expect(result).to include(review_result.merge(metadata: metadata, action: :auto_approve, escalated: false))
-      expect(Legion::LLM).to have_received(:structured).once.with(hash_including(include_metadata: true))
+      expect(result).to include(review_result.merge(action: :auto_approve, escalated: false))
+      expect(result.dig(:metadata, :request_id)).to eq('req-review')
+      expect(Legion::LLM).to have_received(:chat).once
     end
 
     it 'escalates confident rejections and requests for revision' do
       %w[reject revise].each do |recommendation|
-        allow(Legion::LLM).to receive(:structured).and_return(
-          { data: { confidence: 0.99, recommendation: recommendation, explanation: 'Fails the review.' }, valid: true }
-        )
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: {
+                                                                                confidence: 0.99, recommendation: recommendation,
+                                                                         explanation: 'Fails the review.'
+                                                                              }))
         result = host.review_with_escalation(input: 'q', output: 'a')
         expect(result).to include(recommendation: recommendation, escalated: true)
         expect(result[:action]).not_to eq(:auto_approve)
@@ -140,9 +147,10 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
     context 'high confidence (> 0.9)' do
       before do
-        allow(Legion::LLM).to receive(:structured).and_return(
-          { data: { confidence: 0.95, recommendation: 'approve', issues: [], explanation: 'Good.' }, valid: true }
-        )
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: {
+                                                                                confidence: 0.95, recommendation: 'approve',
+                                                                         issues: [], explanation: 'Good.'
+                                                                              }))
       end
 
       it 'auto-approves' do
@@ -154,10 +162,11 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
     context 'medium confidence (0.6-0.9)' do
       before do
-        allow(Legion::LLM).to receive(:structured).and_return(
-          { data: { confidence: 0.75, recommendation: 'revise',
-            issues: [{ severity: 'minor', description: 'typo' }], explanation: 'Mostly fine.' }, valid: true }
-        )
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: {
+                                                                                confidence: 0.75, recommendation: 'revise',
+                                                                         issues: [{ severity: 'minor', description: 'typo' }],
+                                                                         explanation: 'Mostly fine.'
+                                                                              }))
       end
 
       it 'escalates to light review' do
@@ -170,10 +179,11 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
     context 'low confidence (< 0.6)' do
       before do
-        allow(Legion::LLM).to receive(:structured).and_return(
-          { data: { confidence: 0.3, recommendation: 'reject',
-            issues: [{ severity: 'critical', description: 'wrong' }], explanation: 'Bad.' }, valid: true }
-        )
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: {
+                                                                                confidence: 0.3, recommendation: 'reject',
+                                                                         issues: [{ severity: 'critical', description: 'wrong' }],
+                                                                         explanation: 'Bad.'
+                                                                              }))
       end
 
       it 'escalates to full review' do
@@ -187,24 +197,21 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
   describe '#review_experiment' do
     it 'keeps a restricted attempt unsupported without comparing or dispatching either output' do
-      hide_const('Legion::LLM::Helper')
-      expect(Legion::LLM).not_to receive(:structured)
+      expect(Legion::LLM).not_to receive(:chat)
       result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', maximum_attempts: 1, include_metadata: true)
-      expect(result).to include(reviewed: false, status: :unsupported, reason: a_string_including('native_review_controls_unsupported'))
+      expect(result).to include(reviewed: false, status: :unsupported, reason: a_string_including('native_review_attempt_bound_unsupported'))
       expect(result).not_to have_key(:winner)
     end
 
-    it 'preserves both ordinary metadata-only review receipts' do
-      first = { request_id: 'req-first' }
-      second = { request_id: 'req-second' }
-      allow(Legion::LLM).to receive(:structured).and_return(
-        { valid: true, data: review_result, metadata: first }, { valid: true, data: review_result, metadata: second }
-      )
+    it 'preserves both actual typed review receipts' do
+      first = typed_review_response(request_id: 'req-first')
+      second = typed_review_response(request_id: 'req-second')
+      allow(Legion::LLM).to receive(:chat).and_return(first, second)
       result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', include_metadata: true)
       expect(result).to include(reviewed: true, winner: :tie)
-      expect(result[:review_a][:metadata]).to eq(first)
-      expect(result[:review_b][:metadata]).to eq(second)
-      expect(Legion::LLM).to have_received(:structured).twice.with(hash_including(include_metadata: true))
+      expect(result.dig(:review_a, :metadata, :request_id)).to eq('req-first')
+      expect(result.dig(:review_b, :metadata, :request_id)).to eq('req-second')
+      expect(Legion::LLM).to have_received(:chat).twice
     end
 
     # The two reviewers agreed on which retrieval log was truthful.
@@ -214,7 +221,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       it "chooses the accurate retrieval log with confidences #{negative} and #{positive}" do
         rejected = { recommendation: 'reject', confidence: negative, explanation: 'Missing the failure reason.' }
         approved = { recommendation: 'approve', confidence: positive, explanation: 'The reason matches the result.' }
-        allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: rejected }, { valid: true, data: approved })
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: rejected), typed_review_response(data: approved))
 
         result = host.review_experiment(input:    'An ambiguous filename prevented retrieval.',
                                         output_a: 'status=completed chunks=0',
@@ -236,12 +243,10 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       it "compares #{a} at #{ca} with #{b} at #{cb} without treating confidence as approval" do
         first = { recommendation: a, confidence: ca, explanation: 'First review' }
         second = { recommendation: b, confidence: cb, explanation: 'Second review' }
-        allow(Legion::LLM).to receive(:structured).and_return({ valid: true, data: first }, { valid: true, data: second })
+        allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: first), typed_review_response(data: second))
         result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', provider: 'vllm', model: 'model-a')
         expect(result).to include(reviewed: true, winner: winner, delta: (ca - cb).round(3), review_a: first, review_b: second)
-        expect(Legion::LLM).to have_received(:structured).twice.with(
-          hash_including(model: 'model-a', provider: 'vllm', tools: [], tool_choice: { mode: :none }, debate: false)
-        )
+        expect(Legion::LLM).to have_received(:chat).twice.with(message: a_string_including('Return only a JSON object'), model: 'model-a', provider: 'vllm')
       end
     end
 
@@ -255,12 +260,12 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
     context 'when output_a scores higher' do
       before do
         call_count = 0
-        allow(Legion::LLM).to receive(:structured) do
+        allow(Legion::LLM).to receive(:chat) do
           call_count += 1
           if call_count == 1
-            { data: { confidence: 0.9, recommendation: 'approve', issues: [], explanation: 'Excellent.' }, valid: true }
+            typed_review_response(data: { confidence: 0.9, recommendation: 'approve', issues: [], explanation: 'Excellent.' })
           else
-            { data: { confidence: 0.6, recommendation: 'revise', issues: [], explanation: 'Decent.' }, valid: true }
+            typed_review_response(data: { confidence: 0.6, recommendation: 'revise', issues: [], explanation: 'Decent.' })
           end
         end
       end
@@ -280,12 +285,12 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
     context 'when output_b scores higher' do
       before do
         call_count = 0
-        allow(Legion::LLM).to receive(:structured) do
+        allow(Legion::LLM).to receive(:chat) do
           call_count += 1
           if call_count == 1
-            { data: { confidence: 0.5, recommendation: 'revise', issues: [], explanation: 'Weak.' }, valid: true }
+            typed_review_response(data: { confidence: 0.5, recommendation: 'revise', issues: [], explanation: 'Weak.' })
           else
-            { data: { confidence: 0.85, recommendation: 'approve', issues: [], explanation: 'Strong.' }, valid: true }
+            typed_review_response(data: { confidence: 0.85, recommendation: 'approve', issues: [], explanation: 'Strong.' })
           end
         end
       end
@@ -305,12 +310,12 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
     context 'when scores are within 0.05 of each other' do
       before do
         call_count = 0
-        allow(Legion::LLM).to receive(:structured) do
+        allow(Legion::LLM).to receive(:chat) do
           call_count += 1
           if call_count == 1
-            { data: { confidence: 0.8, recommendation: 'approve', issues: [], explanation: 'Good.' }, valid: true }
+            typed_review_response(data: { confidence: 0.8, recommendation: 'approve', issues: [], explanation: 'Good.' })
           else
-            { data: { confidence: 0.78, recommendation: 'approve', issues: [], explanation: 'Good too.' }, valid: true }
+            typed_review_response(data: { confidence: 0.78, recommendation: 'approve', issues: [], explanation: 'Good too.' })
           end
         end
       end
@@ -325,12 +330,12 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
     context 'when both reviews are included in the result' do
       before do
         call_count = 0
-        allow(Legion::LLM).to receive(:structured) do
+        allow(Legion::LLM).to receive(:chat) do
           call_count += 1
           if call_count == 1
-            { data: { confidence: 0.9, recommendation: 'approve', issues: [], explanation: 'A is great.' }, valid: true }
+            typed_review_response(data: { confidence: 0.9, recommendation: 'approve', issues: [], explanation: 'A is great.' })
           else
-            { data: { confidence: 0.6, recommendation: 'revise', issues: [], explanation: 'B is ok.' }, valid: true }
+            typed_review_response(data: { confidence: 0.6, recommendation: 'revise', issues: [], explanation: 'B is ok.' })
           end
         end
       end
@@ -358,7 +363,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
   describe '#review_output error handling' do
     before do
-      allow(Legion::LLM).to receive(:structured).and_raise(StandardError, 'LLM unavailable')
+      allow(Legion::LLM).to receive(:chat).and_raise(StandardError, 'LLM unavailable')
     end
 
     it 'returns error hash on failure' do
