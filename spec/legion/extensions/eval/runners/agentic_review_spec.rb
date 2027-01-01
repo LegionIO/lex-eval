@@ -29,7 +29,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
       expect(logger).to have_received(:unknown).once.with(a_string_including('action=llm_call', 'source=lex-eval', 'operation=agentic_review',
                                                                              'api=chat'))
       expect(Legion::LLM).to have_received(:chat).once.with(
-        message: a_string_including('query', 'answer', 'Return only a JSON object')
+        messages: [a_hash_including(role: 'user', content: a_string_including('query', 'answer', 'Return only a JSON object'))]
       )
     end
 
@@ -48,7 +48,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
 
     it 'uses custom review prompt when provided' do
       host.review_output(input: 'q', output: 'a', review_prompt: 'Be strict.')
-      expect(Legion::LLM).to have_received(:chat).with(hash_including(message: include('Be strict.')))
+      expect(Legion::LLM).to have_received(:chat).with(
+        hash_including(messages: [a_hash_including(role: 'user', content: include('Be strict.'))])
+      )
     end
     it 'returns the review when public chat content has string keys' do
       allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: {
@@ -81,7 +83,9 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
                                          tokens: { input: 5, output: 7 }, stop: { reason: 'stop' }
                                                }))
       expect(result.dig(:metadata, :output_limit)).to be_nil
-      expect(Legion::LLM).to have_received(:chat).once.with(message: a_string_including('question', 'answer'), provider: :vllm, model: 'reviewer')
+      expect(Legion::LLM).to have_received(:chat).once.with(
+        messages: [a_hash_including(role: 'user', content: a_string_including('question', 'answer'))], provider: :vllm, model: 'reviewer'
+      )
     end
 
     it 'reports unsupported bounded attempts without dispatching a second public call' do
@@ -246,7 +250,10 @@ RSpec.describe Legion::Extensions::Eval::Runners::AgenticReview do
         allow(Legion::LLM).to receive(:chat).and_return(typed_review_response(data: first), typed_review_response(data: second))
         result = host.review_experiment(input: 'q', output_a: 'a', output_b: 'b', provider: 'vllm', model: 'model-a')
         expect(result).to include(reviewed: true, winner: winner, delta: (ca - cb).round(3), review_a: first, review_b: second)
-        expect(Legion::LLM).to have_received(:chat).twice.with(message: a_string_including('Return only a JSON object'), model: 'model-a', provider: 'vllm')
+        expect(Legion::LLM).to have_received(:chat).twice.with(
+          messages: [a_hash_including(role: 'user', content: a_string_including('Return only a JSON object'))],
+          model: 'model-a', provider: 'vllm'
+        )
       end
     end
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.60] - 2027-01-01
+
+### Fixed
+- Send logical-review prompts to public `Legion::LLM.chat` as canonical `messages:` so released legion-llm 0.16.41 reaches SelectionDispatch with its required message argument.
+- Add a real public 0.16.41 fake-provider regression that observes the public request and SelectionDispatch while preserving direct chat, normal tools and actual typed terminal receipts.
+
 ## [0.3.59] - 2027-01-01
 
 ### Fixed
