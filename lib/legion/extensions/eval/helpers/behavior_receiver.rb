@@ -12,6 +12,15 @@ module Legion
         class BehaviorReceiver
           include Legion::Extensions::Helpers::Lex
 
+          NEXT_ASSIGNMENT_COMMITMENTS = %i[
+            construction_policy
+            candidate_ref
+            candidate_digest
+            terminal_selection
+            terminal_selection_ref
+            terminal_selection_digest
+          ].freeze
+
           def call(action:, scope_ref:, operation_id:, input_ref:, input_digest:, **)
             return declined(reason: :behavior_disabled) unless settings[:runners][:behavior][:enabled] == true
 
@@ -232,7 +241,7 @@ module Legion
                      end
             return result unless @assignment[:next_stage]
 
-            following = prepare_next(receipt: receipt)
+            following = prepare_next(receipt: receipt, assessment: material)
             return result.merge(next: following[:next]) if following[:success]
 
             result.merge(success: false, status: 'task.failed', reason: following[:reason])
@@ -241,7 +250,7 @@ module Legion
             declined(reason: :invalid_assessment).merge(effect: receipt)
           end
 
-          def prepare_next(receipt:, **)
+          def prepare_next(receipt:, assessment:, **)
             declaration = next_declaration
             return { success: false, reason: :next_assignment_unavailable } unless declaration
 
@@ -257,15 +266,15 @@ module Legion
 
             return { success: false, reason: :next_binding_unavailable } unless valid_next?(proof: proof, operation: operation)
 
-            commit_next(receipt: receipt, selected: declaration[:selected], operation: operation, slot: declaration[:slot])
+            commit_next(receipt: receipt, assessment: assessment, selected: declaration[:selected], operation: operation, slot: declaration[:slot])
           end
 
-          def commit_next(receipt:, selected:, operation:, slot:, **)
+          def commit_next(receipt:, assessment:, selected:, operation:, slot:, **)
             value = operation.except(:input_ref, :materials).merge(
               schema: 1, project_ref: @assignment[:project_ref], request_ref: @assignment[:request_ref],
               request_revision: @assignment[:request_revision], request_digest: @assignment[:request_digest], scope_ref: @scope_ref,
               operation_id: selected, output_scope: @scope_ref, predecessor_effect_ref: receipt[:reference], predecessor_effect_digest: receipt[:digest]
-            ).merge(@assignment.slice(:construction_policy))
+            ).merge(next_assignment_commitments(assessment: assessment))
             material = @owner.commit_material(scope_ref: @scope_ref, operation_id: @operation_id, role: slot[:role],
                                               bytes: @schema.bytes(value: value), expected_absence: true, task_context: @context)
             return material unless material[:success]
@@ -274,6 +283,13 @@ module Legion
           rescue Legion::Extensions::Developer::Helpers::ProjectSchema::Invalid => e
             handle_exception(e, level: :warn, operation: :prepare_assessment_successor)
             { success: false, reason: e.reason }
+          end
+
+          def next_assignment_commitments(assessment:, **)
+            commitments = @assignment.slice(*NEXT_ASSIGNMENT_COMMITMENTS)
+            return commitments unless @assignment[:action] == 'grade'
+
+            commitments.merge(assessment_ref: assessment[:reference], assessment_digest: assessment[:digest])
           end
 
           def valid_next?(proof:, operation:, **)
