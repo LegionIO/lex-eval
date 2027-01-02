@@ -413,9 +413,9 @@ without starting a child.
 
 ## GitHub technical evaluation
 
-The optional `Legion::Extensions::Eval::Canary` component handles one registered operation,
+The `Legion::Extensions::Eval::Canary` component handles one registered operation,
 `Legion::Extensions::Eval::Canary::Runners::Technical.evaluate_change`.
-Enable `extensions.eval.canary.enabled` and create the `github.technical.eval`
+It defaults on; set `extensions.eval.canary.enabled: false` to opt out. Create the `github.technical.eval`
 relationship, including active Data rows for extension `eval_canary`, runner
 namespace `Legion::Extensions::Eval::Canary::Runners::Technical`, and function
 `evaluate_change`, before delivering technical events. The reference Legion
@@ -428,7 +428,7 @@ The reference host's submodule loader does not consult `data_required?` or
 `enabled` before starting this consumer; newer hosts may gate it. The default
 HTTP route is `POST /api/extensions/eval_canary/runners/technical/evaluate_change`;
 there is no MCP tool. The other Eval runners retain their existing local policy.
-The component defaults to disabled.
+An explicit false override disables the component.
 
 The same destination can receive an existing ordinary `chain` relationship with
 the exact registered collector and Eval endpoints, an active non-null chain and
@@ -811,7 +811,7 @@ provenance. The selected receiver therefore requires access to the same existing
 Developer custody records; generic local clients keep their existing dependencies.
 
 The managed subscription uses the native
-`extensions.eval.runners.behavior.enabled` admission setting, default `false`.
+`extensions.eval.runners.behavior.enabled` admission setting, default `true`.
 `remote_invocable` controls routing separately. There is no additional behavior
 enable flag, actor timer, HTTP route or MCP tool. The selected Host must honor
 native actor/runner admission before subscription construction and preparation;
