@@ -86,7 +86,7 @@ dependencies: [] }
   end
 
   it 'rejects an implementation that differs from the bound parent, request or complete candidate sources' do
-    { scope_ref: 'other-scope', parent_ref: nil, original_request: {}, parent_source_manifest: {},
+    { schema_version: 2, scope_ref: 'other-scope', parent_ref: nil, original_request: {}, parent_source_manifest: {},
       source_set_digest: 'f' * 64, manifest: { entries: [] } }.each do |key, changed|
       changed_value = implementation.merge(key => changed)
       changed_material = record(reference: 'implementation-1', value: changed_value)

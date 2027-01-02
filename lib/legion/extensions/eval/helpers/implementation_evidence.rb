@@ -46,7 +46,8 @@ module Legion
           end
 
           def identity?(candidate:, implementation:, material:, producer:, **)
-            return false unless candidate.is_a?(Hash) && implementation.is_a?(Hash) && candidate[:schema] == 1 && candidate[:claim] == 'project_candidate'
+            return false unless candidate.is_a?(Hash) && implementation.is_a?(Hash) && candidate[:schema] == 1 &&
+                                candidate[:claim] == 'project_candidate' && implementation[:schema_version] == 1
 
             expected = @assignment.slice(:project_ref, :request_ref, :request_revision, :request_digest, :scope_ref).merge(operation_id: producer.first.to_s)
             return false unless expected.all? { |key, value| candidate[key] == value }
