@@ -60,6 +60,37 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
   let(:receipt) { { reference: 'eval-effect', digest: 'e' * 64 } }
   let(:assessment) { { reference: 'assessment-1', digest: 'a' * 64 } }
 
+  it 'binds external observation metadata to the actual completed producer task' do
+    value = { reference: 'prediction-1', digest: 'p' * 64 }
+    payload = { observed_result: value, input: { digest: 'i' * 64 }, effect: { task_id: 29 }, destination: { function_id: 42 } }
+    owner.define_singleton_method(:effect) { |**| { success: true, state: :completed, receipt: { payload: payload } } }
+    allow(receiver).to receive(:freeze_function?).with(function_id: 42).and_return(false)
+
+    expect(receiver.authored_material(value: value, producer: ['prediction-operation', {}])).to include(
+      operation_id: 'prediction-operation', input_digest: 'i' * 64, native_task_ref: 29
+    )
+    expect(receiver.authored_material(value: value.merge(digest: 'different'), producer: ['prediction-operation', {}])).to be_nil
+  end
+
+  it 'authenticates sibling output and consumption only through the original completed prediction receipt' do
+    output = { reference: 'output-1', digest: Digest::SHA256.hexdigest('[]') }
+    consumption = { reference: 'consumption-1', digest: Digest::SHA256.hexdigest('{}') }
+    bytes = Legion::JSON.dump({ kind: 'external_prediction', output_ref: output[:reference], output_digest: output[:digest],
+                               consumption_ref: consumption[:reference], consumption_digest: consumption[:digest] })
+    observed = { reference: 'prediction-1', digest: Digest::SHA256.hexdigest(bytes) }
+    payload = { observed_result: observed, input: { digest: 'i' * 64 }, effect: { task_id: 29 }, destination: { function_id: 42 } }
+    receiver.instance_variable_set(:@request, { materials: [{ reference: 'prediction-1', role: 'observation' }], operations: {} })
+    owner.define_singleton_method(:effect) { |**| { success: true, state: :completed, receipt: { payload: payload } } }
+    owner.define_singleton_method(:read_material) { |**| { success: true, material: bytes } }
+    allow(receiver).to receive(:freeze_function?).with(function_id: 42).and_return(false)
+
+    expect(receiver.authored_material(value: output, producer: ['prediction-operation', {}])).to include(native_task_ref: 29)
+    expect(receiver.authored_material(value: consumption, producer: ['prediction-operation', {}])).to include(native_task_ref: 29)
+    expect(receiver.authored_material(value: output.merge(digest: 'different'), producer: ['prediction-operation', {}])).to be_nil
+    bytes.replace('{}')
+    expect(receiver.authored_material(value: output, producer: ['prediction-operation', {}])).to be_nil
+  end
+
   describe '#custody_owner' do
     let(:local_context) { { tenant_id: nil, operation_owner: :process } }
 

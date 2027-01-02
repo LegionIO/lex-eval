@@ -797,6 +797,26 @@ with no invented child, runtime or task identity. Expected values and provenance
 remain inspectable ordinary evaluation material while staying outside the
 candidate's actual authoring and execution inputs.
 
+An external prediction can name ordinary immutable output material with
+`output_ref`; its existing `output_digest` binds those exact JSON bytes. The
+configured reader resolves that pair and the separate consumption pair under
+the same scope. Managed custody supplies a native task identity only from the
+actual completed producer effect. Generic configured readers can retain their
+existing authenticated output metadata contract when no `output_ref` is given.
+When the same producer commits output or consumption material and its receipt,
+its completed effect can name the prediction receipt; the reader verifies those
+sibling materials through the receipt's exact commitments. Grade must declare
+all required material refs. Imported evidence without authenticated source
+operation provenance remains unassessed.
+
+Initial evidence can retain the project owner's authenticated original
+`native_task_ref`, `function_id`, `scope_ref`, `input_ref`, `input_digest` and
+`source_operation` metadata. This keeps the actual recording function separate
+from the domain's producer label and requires that label to match the prediction.
+Independent source identity uses the actual native task, function and scope;
+renaming a label cannot make the same producer independent. A managed project
+operation retains its existing `operation_id` and input commitment.
+
 Local `BehaviorContract` callers select their configured record root and reader
 explicitly. Managed jobs use only the server's optional `comparison_root`, scoped
 by the verified native tenant, scope and operation. An absent configured owner

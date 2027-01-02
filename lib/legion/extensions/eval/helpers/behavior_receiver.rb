@@ -211,12 +211,34 @@ module Legion
             payload = state[:receipt] && state[:receipt][:payload]
             observed = payload && payload[:observed_result]
             valid = state[:success] && state[:state] == :completed && observed.is_a?(Hash) &&
-                    observed[:reference] == value[:reference] && observed[:digest] == value[:digest]
+                    ((observed[:reference] == value[:reference] && observed[:digest] == value[:digest]) ||
+                     prediction_material?(value: value, observed: observed))
             return unless valid
 
             value = value.merge(operation_id: producer.first.to_s, input_digest: payload[:input][:digest])
+            value[:native_task_ref] = payload[:effect][:task_id]
             value[:record_kind] = 'behavior_definition' if freeze_function?(function_id: payload[:destination][:function_id])
             value
+          end
+
+          def prediction_material?(value:, observed:, **)
+            return false if observed[:reference] == value[:reference]
+
+            declaration, = declared_material(reference: observed[:reference])
+            return false unless declaration
+
+            record = @owner.read_material(scope_ref: @scope_ref, operation_id: @operation_id, reference: observed[:reference], digest: observed[:digest],
+                                          role: declaration[:role], task_context: @context)
+            return false unless record[:success] && record[:material].is_a?(String) && Digest::SHA256.hexdigest(record[:material]) == observed[:digest]
+
+            receipt = json_load(record[:material])
+            return false unless receipt.is_a?(Hash) && receipt[:kind].to_s == 'external_prediction'
+
+            (receipt[:output_ref] == value[:reference] && receipt[:output_digest] == value[:digest]) ||
+              (receipt[:consumption_ref] == value[:reference] && receipt[:consumption_digest] == value[:digest])
+          rescue Legion::JSON::ParseError => e
+            handle_exception(e, level: :warn, operation: :read_prediction_material_commitment)
+            false
           end
 
           def freeze_function?(function_id:, **)
