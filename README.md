@@ -817,6 +817,13 @@ Independent source identity uses the actual native task, function and scope;
 renaming a label cannot make the same producer independent. A managed project
 operation retains its existing `operation_id` and input commitment.
 
+Construction can commit a separate `implementation` material while its effect
+names the original `project_candidate` receipt. Eval verifies that candidate's
+exact implementation reference/digest, original request and source manifest,
+complete applied source bytes and producing Task/Function/effect before accepting
+the sibling. A label alone supplies no evidence. Normal Exec receipt validation
+and independent comparison still determine the assessment.
+
 Local `BehaviorContract` callers select their configured record root and reader
 explicitly. Managed jobs use only the server's optional `comparison_root`, scoped
 by the verified native tenant, scope and operation. An absent configured owner

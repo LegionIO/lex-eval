@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'legion/extensions/eval/settings'
 require 'legion/extensions/eval/helpers/behavior_contract'
+require 'legion/extensions/eval/helpers/implementation_evidence'
 
 module Legion
   module Extensions
@@ -212,7 +213,7 @@ module Legion
             observed = payload && payload[:observed_result]
             valid = state[:success] && state[:state] == :completed && observed.is_a?(Hash) &&
                     ((observed[:reference] == value[:reference] && observed[:digest] == value[:digest]) ||
-                     prediction_material?(value: value, observed: observed))
+                     linked_material?(value: value, observed: observed, producer: producer, payload: payload))
             return unless valid
 
             value = value.merge(operation_id: producer.first.to_s, input_digest: payload[:input][:digest])
@@ -221,7 +222,7 @@ module Legion
             value
           end
 
-          def prediction_material?(value:, observed:, **)
+          def linked_material?(value:, observed:, producer:, payload:, **)
             return false if observed[:reference] == value[:reference]
 
             declaration, = declared_material(reference: observed[:reference])
@@ -232,12 +233,17 @@ module Legion
             return false unless record[:success] && record[:material].is_a?(String) && Digest::SHA256.hexdigest(record[:material]) == observed[:digest]
 
             receipt = json_load(record[:material])
-            return false unless receipt.is_a?(Hash) && receipt[:kind].to_s == 'external_prediction'
+            return false unless receipt.is_a?(Hash)
+            unless receipt[:kind].to_s == 'external_prediction'
+              return Legion::Extensions::Eval::Helpers::ImplementationEvidence.new(
+                assignment: @assignment, request: @request, task_context: @context, input_bytes: settings[:behavior][:input_bytes]
+              ).valid?(candidate_material: record, material: value, producer: producer, effect: payload)
+            end
 
             (receipt[:output_ref] == value[:reference] && receipt[:output_digest] == value[:digest]) ||
               (receipt[:consumption_ref] == value[:reference] && receipt[:consumption_digest] == value[:digest])
           rescue Legion::JSON::ParseError => e
-            handle_exception(e, level: :warn, operation: :read_prediction_material_commitment)
+            handle_exception(e, level: :warn, operation: :read_managed_material_commitment)
             false
           end
 
