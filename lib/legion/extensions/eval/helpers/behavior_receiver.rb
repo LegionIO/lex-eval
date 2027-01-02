@@ -242,6 +242,7 @@ module Legion
             outcome = artifact[:verdict] || artifact[:status] || 'unassessed'
             result = { success: true, status: 'task.completed', outcome: outcome, effect: receipt,
                        scope_ref: @scope_ref, operation_id: @operation_id, input_ref: @input_ref, input_digest: @input_digest }
+                     .merge(@assignment.slice(*NEXT_ASSIGNMENT_COMMITMENTS))
             result = if @assignment[:action] == 'freeze_checks'
                        result.merge(evaluator_ref: material[:reference], evaluator_digest: material[:digest])
                      else
@@ -296,7 +297,7 @@ module Legion
 
           def next_assignment_commitments(assessment:, **)
             commitments = @assignment.slice(*NEXT_ASSIGNMENT_COMMITMENTS)
-            return commitments unless @assignment[:action] == 'grade'
+            return commitments.merge(evaluator_ref: assessment[:reference], evaluator_digest: assessment[:digest]) if @assignment[:action] == 'freeze_checks'
 
             commitments.merge(assessment_ref: assessment[:reference], assessment_digest: assessment[:digest])
           end

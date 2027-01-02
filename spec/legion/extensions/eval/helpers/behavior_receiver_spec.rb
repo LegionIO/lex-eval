@@ -27,7 +27,7 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
       instance.instance_variable_set(:@schema, schema)
       instance.instance_variable_set(:@scope_ref, 'scope-1')
       instance.instance_variable_set(:@operation_id, 'grade-1')
-      instance.instance_variable_set(:@task_context, { task_id: 17 })
+      instance.instance_variable_set(:@context, { task_id: 17 })
       instance.instance_variable_set(:@assignment, assignment)
     end
   end
@@ -107,13 +107,29 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
     expect(value).not_to include(:input_ref, :materials)
   end
 
-  it 'does not add an assessment commitment for a non-grade assignment' do
-    receiver.instance_variable_set(:@assignment, assignment.merge(action: 'freeze_checks'))
+  it 'carries the actual frozen evaluator instead of a supplied identity or grade commitment' do
+    receiver.instance_variable_set(:@assignment, assignment.merge(action: 'freeze_checks', evaluator_ref: 'stale', evaluator_digest: 'z' * 64))
 
     receiver.send(:commit_next, receipt: receipt, assessment: assessment, selected: 'downstream-1', operation: operation, slot: slot)
 
     value = Legion::JSON.load(commits.fetch(0).fetch(:bytes))
-    expect(value).to include(terminal_selection: 'declared_terminal')
+    expect(value).to include(terminal_selection: 'declared_terminal', evaluator_ref: 'assessment-1', evaluator_digest: 'a' * 64)
     expect(value).not_to include(:assessment_ref, :assessment_digest)
+  end
+
+  { 'freeze_checks' => { status: 'sealed' }, 'grade' => { assessment_status: 'assessed', verdict: 'fail' } }.each do |action, artifact|
+    it "projects immutable selection fields for installed predicates after reading the committed #{action}, including replay" do
+      receiver.instance_variable_set(:@assignment, assignment.merge(action: action))
+      payload = { effect: { task_id: 17, root_task_id: 17 }, observed_result: assessment }
+      state = { receipt: receipt.merge(payload: payload) }
+      allow(receiver).to receive(:read_assessment).with(material: assessment).and_return(success: true, material: Legion::JSON.dump(artifact))
+
+      result = receiver.complete_return(state: state)
+
+      expect(result).to include(assignment.slice(*described_class::NEXT_ASSIGNMENT_COMMITMENTS))
+      expect(result).to include(success: true, status: 'task.completed', outcome: artifact[:verdict] || artifact[:status])
+      expect(result).not_to have_key(:next)
+      expect(receiver.complete_return(state: state)).to eq(result)
+    end
   end
 end

@@ -18,6 +18,7 @@ RSpec.describe Legion::Extensions::Eval::Runners::Behavior do
       definition = described_class.definition_for(name)
       expect(definition).to include(remote_invocable: true, mcp_exposed: false, idempotent: true)
       expect(definition[:inputs].keys).to eq(%i[scope_ref operation_id input_ref input_digest])
+      expect(definition[:outputs].keys).to include(*Legion::Extensions::Eval::Helpers::BehaviorReceiver::NEXT_ASSIGNMENT_COMMITMENTS)
     end
     expect(described_class.skip_routes).to eq(%i[freeze_checks grade])
   end

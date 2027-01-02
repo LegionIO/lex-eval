@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.64] - 2027-01-02
+
+### Fixed
+- Carry the actual committed evaluator reference and digest from a managed freeze into its preassigned successor, preserving the original independent definition for later grading.
+- Expose the unchanged Developer-declared candidate, construction policy and terminal-selection commitments in completed freeze and grade results so installed relationships can inspect them.
+
 ## [0.3.63] - 2027-01-02
 
 ### Fixed

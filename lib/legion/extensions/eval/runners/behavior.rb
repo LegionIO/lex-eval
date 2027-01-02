@@ -19,6 +19,9 @@ module Legion
                      outputs: { success: { type: :boolean }, status: { type: :string }, outcome: { type: :string },
                                 reason: { type: :string }, scope_ref: { type: :string }, operation_id: { type: :string },
                                 input_ref: { type: :string }, input_digest: { type: :string },
+                                construction_policy: { type: :string }, candidate_ref: { type: :string }, candidate_digest: { type: :string },
+                                terminal_selection: { type: :string }, terminal_selection_ref: { type: :string },
+                                terminal_selection_digest: { type: :string },
                                 evaluator_ref: { type: :string }, evaluator_digest: { type: :string }, effect: { type: :hash }, next: { type: :hash } },
                      remote_invocable: true, mcp_exposed: false, idempotent: true
 
@@ -36,6 +39,9 @@ module Legion
                                 reason: { type: :string }, scope_ref: { type: :string }, operation_id: { type: :string },
                                 input_ref: { type: :string }, input_digest: { type: :string },
                                 assessment_status: { type: :string }, verdict: { type: :string },
+                                construction_policy: { type: :string }, candidate_ref: { type: :string }, candidate_digest: { type: :string },
+                                terminal_selection: { type: :string }, terminal_selection_ref: { type: :string },
+                                terminal_selection_digest: { type: :string },
                                 assessment_ref: { type: :string }, assessment_digest: { type: :string }, effect: { type: :hash }, next: { type: :hash } },
                      remote_invocable: true, mcp_exposed: false, idempotent: true
 
