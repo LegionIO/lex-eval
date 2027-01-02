@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.65] - 2027-01-02
+
+### Fixed
+- Authenticate a declared Construction implementation through the exact committed candidate pointer, original request/source manifest and actual completed producer Task/Function/effect before using its recorded observations. Changed or missing sibling evidence remains unassessed.
+
 ## [0.3.64] - 2027-01-02
 
 ### Fixed

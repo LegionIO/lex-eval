@@ -14,7 +14,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        {"legion-llm":{"repository":"LegionIO/legion-llm","ref":"f6ee5e4f1392320dd608c50ad68a7ec48ad466f1"},"lex-developer":{"repository":"LegionIO/lex-developer","ref":"90d4327ae1d2fdb1959408dacefecdf236275aca"},"lex-github":{"repository":"LegionIO/lex-github","ref":"5be2298ee7a3217ee38535cdf93ca15a3f6c8019"}}
+        {"legion-llm":{"repository":"LegionIO/legion-llm","ref":"f6ee5e4f1392320dd608c50ad68a7ec48ad466f1"},"lex-developer":{"repository":"LegionIO/lex-developer","ref":"35487846e30323a0f407a3e520ff8775a0b28698"},"lex-github":{"repository":"LegionIO/lex-github","ref":"5be2298ee7a3217ee38535cdf93ca15a3f6c8019"}}
 
   native-isolation:
     name: Native isolation (Ruby ${{ matrix.ruby }})
