@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.63] - 2027-01-02
+
+### Fixed
+- Resolve the optional Developer 0.1.12+ LOCAL custody owner for managed Behavior work, preserving the existing fleet owner for all other contexts.
+
 ## [0.3.62] - 2027-01-01
 
 ### Changed

@@ -810,6 +810,11 @@ availability. Grade never re-freezes a definition or reconstructs missing source
 provenance. The selected receiver therefore requires access to the same existing
 Developer custody records; generic local clients keep their existing dependencies.
 
+With Developer 0.1.12 or later, a Host-resolved LOCAL operation context uses the
+same `LocalProjectRequest` custody owner as Developer's construction path. Fleet
+contexts retain `ProjectRequest`; Eval does not convert one custody mode into the
+other or create a local owner from caller data.
+
 The managed subscription uses the native
 `extensions.eval.runners.behavior.enabled` admission setting, default `true`.
 `remote_invocable` controls routing separately. There is no additional behavior

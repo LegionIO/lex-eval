@@ -60,6 +60,33 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
   let(:receipt) { { reference: 'eval-effect', digest: 'e' * 64 } }
   let(:assessment) { { reference: 'assessment-1', digest: 'a' * 64 } }
 
+  describe '#custody_owner' do
+    let(:local_context) { { tenant_id: nil, operation_owner: :process } }
+
+    before do
+      dependency = Gem.loaded_specs['lex-developer']
+      skip 'selected Developer local custody is unavailable' unless dependency && dependency.version >= Gem::Version.new('0.1.12')
+
+      require 'legion/extensions/developer/helpers/project_request'
+      require 'legion/extensions/developer/helpers/local_project_request'
+      receiver.instance_variable_set(:@context, local_context)
+    end
+
+    it 'selects the Developer local custody owner for a supported local context' do
+      receiver.instance_variable_set(:@dependency_version, Gem::Version.new('0.1.12'))
+      allow(Legion::Extensions::Developer::Helpers::LocalProjectRequest).to receive(:local_candidate?)
+        .with(task_context: local_context).and_return(true)
+
+      expect(receiver.send(:custody_owner)).to equal(Legion::Extensions::Developer::Helpers::LocalProjectRequest)
+    end
+
+    it 'retains the fleet custody owner before local custody support' do
+      receiver.instance_variable_set(:@dependency_version, Gem::Version.new('0.1.11'))
+
+      expect(receiver.send(:custody_owner)).to equal(Legion::Extensions::Developer::Helpers::ProjectRequest)
+    end
+  end
+
   it 'carries the immutable generic selection and adds the committed grade evidence' do
     result = receiver.send(:commit_next, receipt: receipt, assessment: assessment, selected: 'downstream-1', operation: operation, slot: slot)
 
