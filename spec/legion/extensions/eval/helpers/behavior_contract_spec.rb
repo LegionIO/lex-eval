@@ -123,30 +123,70 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorContract do
     expect(contract.freeze_checks(**inputs)).to include(status: 'unassessed', reason: 'independent_provenance_unavailable')
   end
 
-  it 'grades an already consumed external prediction once, preserves replay and never fabricates an Exec start' do
+  it 'does not turn another catalog label on the same native task into an independent source' do
     inputs = frozen_inputs(external: true)
-    sealed = contract.freeze_checks(**inputs)
-    expect(sealed[:status]).to eq('sealed')
-    implementation = material(reference: 'implementation', value: { scope_ref: 'scope-one', parent_ref: inputs[:definition][:parent_ref],
-                                                                   source_operation: 'outside-owner.actual-use', implementation_digest: 'd' * 64 })
-    public_input = inputs[:definition][:cases].first[:public_input_refs].first
-    output = %w[location maintainer]
-    output_bytes = Legion::JSON.dump(output)
-    bindings = { source_operation: 'outside-owner.actual-use', implementation_digest: 'd' * 64,
-                 input_digest: public_input[:digest], output_digest: Digest::SHA256.hexdigest(output_bytes) }
-    consumption = material(reference: 'consumption', value: bindings)
-    observation = material(reference: 'prediction', value: bindings.merge(kind: 'external_prediction', implementation_ref: implementation,
-                                                                          observed_at: '2027-01-01T00:00:00Z', consumption_ref: consumption[:reference],
-                                                                          consumption_digest: consumption[:digest]))
-    @materials[observation[:reference]].merge!(operation_id: 'original-source-operation', input_digest: 'e' * 64, output: output, output_bytes: output_bytes)
-    grader = described_class.new(root: @root, reader: reader, limits: inputs[:definition][:limits], operation_id: 'grade-one', input_digest: 'f' * 64)
-    result = grader.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [observation])
-    expect(result).to include(verdict: 'pass', assessment_status: 'assessed', evidence_kind: 'external_prediction', execution_refs: [])
-    expect(result[:observation_refs]).to eq([observation])
-    expect(grader.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [observation])).to eq(result)
-    changed = material(reference: 'different-prediction', value: {})
-    expect(grader.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [changed])).to include(
-      status: 'unassessed', reason: 'first_attempt_conflict'
-    )
+    provenance = Legion::JSON.load(@materials.fetch(inputs[:verifier][:reference])[:material])
+    origin = { native_task_ref: 17, function_id: 42, input_ref: 'public-input', input_digest: 'a' * 64 }
+    @materials.fetch(provenance[:evaluator_ref][:reference]).merge!(origin.merge(source_operation: 'independent-label'))
+    @materials.fetch(provenance[:proposer_ref][:reference]).merge!(origin.merge(source_operation: 'another-label'))
+
+    expect(contract.freeze_checks(**inputs)).to include(status: 'unassessed', reason: 'independent_provenance_unavailable')
+  end
+
+  native_substitutions = { source_operation: 'changed-owner', input_ref: 'changed-input', input_digest: 'b' * 64 }.freeze
+  %i[reader material native].each do |output_binding|
+    it "grades a consumed external prediction from #{output_binding}, preserves replay and never fabricates an Exec start" do
+      inputs = frozen_inputs(external: true)
+      sealed = contract.freeze_checks(**inputs)
+      expect(sealed[:status]).to eq('sealed')
+      implementation = material(reference: 'implementation', value: { scope_ref: 'scope-one', parent_ref: inputs[:definition][:parent_ref],
+                                                                     source_operation: 'outside-owner.actual-use', implementation_digest: 'd' * 64 })
+      public_input = inputs[:definition][:cases].first[:public_input_refs].first
+      output = %w[location maintainer]
+      output_bytes = Legion::JSON.dump(output)
+      bindings = { source_operation: 'outside-owner.actual-use', implementation_digest: 'd' * 64,
+                   input_digest: public_input[:digest], output_digest: Digest::SHA256.hexdigest(output_bytes) }
+      consumption = material(reference: 'consumption', value: bindings)
+      receipt = bindings.merge(kind: 'external_prediction', implementation_ref: implementation,
+                               observed_at: '2027-01-01T00:00:00Z', consumption_ref: consumption[:reference], consumption_digest: consumption[:digest])
+      receipt[:output_ref] = material(reference: 'prediction-output', value: output)[:reference] unless output_binding == :reader
+      receipt[:native_task_ref] = 17 if output_binding == :native
+      observation = material(reference: 'prediction', value: receipt)
+      origin = if output_binding == :native
+                 { native_task_ref: 17, function_id: 42, input_ref: public_input[:reference], input_digest: public_input[:digest],
+                   source_operation: 'outside-owner.actual-use' }
+               else
+                 { operation_id: 'original-source-operation', input_digest: 'e' * 64 }
+               end
+      @materials[observation[:reference]].merge!(origin)
+      @materials[observation[:reference]].merge!(output: output, output_bytes: output_bytes) if output_binding == :reader
+      grader = described_class.new(root: @root, reader: reader, limits: inputs[:definition][:limits], operation_id: 'grade-one', input_digest: 'f' * 64)
+      result = grader.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [observation])
+      expect(result).to include(verdict: 'pass', assessment_status: 'assessed', evidence_kind: 'external_prediction', execution_refs: [])
+      expect(result[:observation_refs]).to eq([observation])
+      expect(grader.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [observation])).to eq(result)
+      changed = material(reference: 'different-prediction', value: {})
+      expect(grader.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [changed])).to include(
+        status: 'unassessed', reason: 'first_attempt_conflict'
+      )
+      if output_binding == :native
+        native_substitutions.each do |field, changed|
+          @materials.fetch(observation[:reference])[field] = changed
+          fresh = described_class.new(root: @root, reader: reader, limits: inputs[:definition][:limits],
+                                      operation_id: "changed-#{field}", input_digest: 'a' * 64)
+          expect(fresh.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [observation])).to include(
+            verdict: 'unassessed', reason: 'prediction_binding_mismatch'
+          )
+          @materials.fetch(observation[:reference])[field] = origin[field]
+        end
+      end
+      next if output_binding == :reader
+
+      @materials.fetch('prediction-output')[:material] = Legion::JSON.dump(['location'])
+      fresh = described_class.new(root: @root, reader: reader, limits: inputs[:definition][:limits], operation_id: 'changed-output', input_digest: 'a' * 64)
+      expect(fresh.grade(evaluator_ref: sealed[:evaluator_ref], implementation_ref: implementation, observation_refs: [observation])).to include(
+        verdict: 'unassessed', reason: 'evidence_digest_mismatch'
+      )
+    end
   end
 end

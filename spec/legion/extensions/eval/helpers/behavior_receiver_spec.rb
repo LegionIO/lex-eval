@@ -27,7 +27,7 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
       instance.instance_variable_set(:@schema, schema)
       instance.instance_variable_set(:@scope_ref, 'scope-1')
       instance.instance_variable_set(:@operation_id, 'grade-1')
-      instance.instance_variable_set(:@task_context, { task_id: 17 })
+      instance.instance_variable_set(:@context, { task_id: 17 })
       instance.instance_variable_set(:@assignment, assignment)
     end
   end
@@ -59,6 +59,37 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
   let(:slot) { { role: 'assignment', expected_absence: true } }
   let(:receipt) { { reference: 'eval-effect', digest: 'e' * 64 } }
   let(:assessment) { { reference: 'assessment-1', digest: 'a' * 64 } }
+
+  it 'binds external observation metadata to the actual completed producer task' do
+    value = { reference: 'prediction-1', digest: 'p' * 64 }
+    payload = { observed_result: value, input: { digest: 'i' * 64 }, effect: { task_id: 29 }, destination: { function_id: 42 } }
+    owner.define_singleton_method(:effect) { |**| { success: true, state: :completed, receipt: { payload: payload } } }
+    allow(receiver).to receive(:freeze_function?).with(function_id: 42).and_return(false)
+
+    expect(receiver.authored_material(value: value, producer: ['prediction-operation', {}])).to include(
+      operation_id: 'prediction-operation', input_digest: 'i' * 64, native_task_ref: 29
+    )
+    expect(receiver.authored_material(value: value.merge(digest: 'different'), producer: ['prediction-operation', {}])).to be_nil
+  end
+
+  it 'authenticates sibling output and consumption only through the original completed prediction receipt' do
+    output = { reference: 'output-1', digest: Digest::SHA256.hexdigest('[]') }
+    consumption = { reference: 'consumption-1', digest: Digest::SHA256.hexdigest('{}') }
+    bytes = Legion::JSON.dump({ kind: 'external_prediction', output_ref: output[:reference], output_digest: output[:digest],
+                               consumption_ref: consumption[:reference], consumption_digest: consumption[:digest] })
+    observed = { reference: 'prediction-1', digest: Digest::SHA256.hexdigest(bytes) }
+    payload = { observed_result: observed, input: { digest: 'i' * 64 }, effect: { task_id: 29 }, destination: { function_id: 42 } }
+    receiver.instance_variable_set(:@request, { materials: [{ reference: 'prediction-1', role: 'observation' }], operations: {} })
+    owner.define_singleton_method(:effect) { |**| { success: true, state: :completed, receipt: { payload: payload } } }
+    owner.define_singleton_method(:read_material) { |**| { success: true, material: bytes } }
+    allow(receiver).to receive(:freeze_function?).with(function_id: 42).and_return(false)
+
+    expect(receiver.authored_material(value: output, producer: ['prediction-operation', {}])).to include(native_task_ref: 29)
+    expect(receiver.authored_material(value: consumption, producer: ['prediction-operation', {}])).to include(native_task_ref: 29)
+    expect(receiver.authored_material(value: output.merge(digest: 'different'), producer: ['prediction-operation', {}])).to be_nil
+    bytes.replace('{}')
+    expect(receiver.authored_material(value: output, producer: ['prediction-operation', {}])).to be_nil
+  end
 
   describe '#custody_owner' do
     let(:local_context) { { tenant_id: nil, operation_owner: :process } }
@@ -107,13 +138,29 @@ RSpec.describe Legion::Extensions::Eval::Helpers::BehaviorReceiver do
     expect(value).not_to include(:input_ref, :materials)
   end
 
-  it 'does not add an assessment commitment for a non-grade assignment' do
-    receiver.instance_variable_set(:@assignment, assignment.merge(action: 'freeze_checks'))
+  it 'carries the actual frozen evaluator instead of a supplied identity or grade commitment' do
+    receiver.instance_variable_set(:@assignment, assignment.merge(action: 'freeze_checks', evaluator_ref: 'stale', evaluator_digest: 'z' * 64))
 
     receiver.send(:commit_next, receipt: receipt, assessment: assessment, selected: 'downstream-1', operation: operation, slot: slot)
 
     value = Legion::JSON.load(commits.fetch(0).fetch(:bytes))
-    expect(value).to include(terminal_selection: 'declared_terminal')
+    expect(value).to include(terminal_selection: 'declared_terminal', evaluator_ref: 'assessment-1', evaluator_digest: 'a' * 64)
     expect(value).not_to include(:assessment_ref, :assessment_digest)
+  end
+
+  { 'freeze_checks' => { status: 'sealed' }, 'grade' => { assessment_status: 'assessed', verdict: 'fail' } }.each do |action, artifact|
+    it "projects immutable selection fields for installed predicates after reading the committed #{action}, including replay" do
+      receiver.instance_variable_set(:@assignment, assignment.merge(action: action))
+      payload = { effect: { task_id: 17, root_task_id: 17 }, observed_result: assessment }
+      state = { receipt: receipt.merge(payload: payload) }
+      allow(receiver).to receive(:read_assessment).with(material: assessment).and_return(success: true, material: Legion::JSON.dump(artifact))
+
+      result = receiver.complete_return(state: state)
+
+      expect(result).to include(assignment.slice(*described_class::NEXT_ASSIGNMENT_COMMITMENTS))
+      expect(result).to include(success: true, status: 'task.completed', outcome: artifact[:verdict] || artifact[:status])
+      expect(result).not_to have_key(:next)
+      expect(receiver.complete_return(state: state)).to eq(result)
+    end
   end
 end

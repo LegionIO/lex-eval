@@ -260,12 +260,23 @@ module Legion
           end
 
           def producer_origin(record:, **)
-            return unless record[:operation_id]
+            unless record[:operation_id]
+              return unless record.key?(:native_task_ref) || record.key?(:function_id)
+
+              @codec.reject!(reason: :independent_provenance_unavailable) unless native_origin?(record: record)
+              return [record[:scope_ref], record[:native_task_ref], record[:function_id]]
+            end
 
             valid = @comparison.identifier?(value: record[:operation_id]) && @comparison.identifier?(value: record[:scope_ref]) &&
                     @codec.checksum?(value: record[:input_digest])
             @codec.reject!(reason: :independent_provenance_unavailable) unless valid
             [record[:scope_ref], record[:operation_id], record[:input_digest]]
+          end
+
+          def native_origin?(record:, **)
+            %i[native_task_ref function_id].all? { |key| record[key].is_a?(Integer) && record[key].positive? } &&
+              %i[scope_ref input_ref source_operation].all? { |key| @comparison.identifier?(value: record[key]) } &&
+              @codec.checksum?(value: record[:input_digest])
           end
 
           def control_result(definition:, reference:, expected:, source:, **)
@@ -287,13 +298,22 @@ module Legion
             )
             references.zip(slots).map do |reference, (row, input)|
               record = material(reference: reference, expectation: { scope_ref: definition[:scope_ref] })
-              valid = @comparison.identifier?(value: record[:operation_id]) && @codec.checksum?(value: record[:input_digest])
+              valid = if record[:operation_id]
+                        @comparison.identifier?(value: record[:operation_id]) && @codec.checksum?(value: record[:input_digest])
+                      else
+                        native_origin?(record: record)
+                      end
               @codec.reject!(reason: :observation_operation_unavailable) unless valid
               if evidence_kind == 'external_prediction'
                 receipt = record[:value]
                 @codec.reject!(reason: :invalid_prediction_receipt) unless receipt.is_a?(Hash)
                 consumption = { reference: receipt[:consumption_ref], digest: receipt[:consumption_digest] }
                 record = record.merge(consumption_record: material(reference: consumption, expectation: { scope_ref: definition[:scope_ref] }))
+                if receipt.key?(:output_ref)
+                  output = material(reference:   { reference: receipt[:output_ref], digest: receipt[:output_digest] },
+                                    expectation: { scope_ref: definition[:scope_ref] })
+                  record = record.merge(output_bytes: output[:material], output: output[:value])
+                end
               end
               projector.project(record: record, definition: row, public_input_ref: input, reference: reference)
             end

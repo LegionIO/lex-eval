@@ -134,10 +134,21 @@ module Legion
             expected = { source_operation: @implementation[:source_operation], implementation_ref: @implementation_ref,
                          implementation_digest: @implementation[:implementation_digest], input_digest: public_input_ref[:digest] }
             @comparison.reject!(reason: :prediction_binding_mismatch) unless expected.all? { |key, value| receipt[key] == value }
-            if receipt.key?(:native_task_ref) && (receipt[:native_task_ref].nil? || receipt[:native_task_ref] != record[:native_task_ref])
-              @comparison.reject!(reason: :native_prediction_identity_mismatch)
-            end
+            validate_native_prediction!(record: record, receipt: receipt, public_input_ref: public_input_ref)
             receipt
+          end
+
+          def validate_native_prediction!(record:, receipt:, public_input_ref:, **)
+            if record.key?(:source_operation) && record[:source_operation] != receipt[:source_operation]
+              @comparison.reject!(reason: :prediction_binding_mismatch)
+            end
+            if record.key?(:function_id) && !record[:operation_id]
+              valid = record[:input_ref] == public_input_ref[:reference] && record[:input_digest] == public_input_ref[:digest]
+              @comparison.reject!(reason: :prediction_binding_mismatch) unless valid
+            end
+            return unless receipt.key?(:native_task_ref) && (receipt[:native_task_ref].nil? || receipt[:native_task_ref] != record[:native_task_ref])
+
+            @comparison.reject!(reason: :native_prediction_identity_mismatch)
           end
 
           def validate_prediction_output!(record:, receipt:, **)

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.64] - 2027-01-02
+
+### Fixed
+- Carry the actual committed evaluator reference and digest from a managed freeze into its preassigned successor, preserving the original independent definition for later grading.
+- Expose the unchanged Developer-declared candidate, construction policy and terminal-selection commitments in completed freeze and grade results so installed relationships can inspect them.
+- Resolve an external prediction's declared `output_ref` through the existing material owner and verify its exact `output_digest`, retaining actual producing-task identity instead of requiring injected output metadata.
+- Accept authenticated initial-material native task/function provenance separately from the domain producer label, without manufacturing a project operation or treating a renamed source as independent.
+
 ## [0.3.63] - 2027-01-02
 
 ### Fixed
