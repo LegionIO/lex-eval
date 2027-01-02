@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.62] - 2027-01-01
+
+### Changed
+- Enable managed Behavior and technical Canary evaluation by default. Set `extensions.eval.runners.behavior.enabled: false` or `extensions.eval.canary.enabled: false` to opt out explicitly.
+
 ## [0.3.61] - 2027-01-01
 
 ### Fixed
