@@ -33,13 +33,13 @@ module Legion
             @context = Legion::Context.current_task_context
             return declined(reason: :native_task_context_unavailable) unless @context.is_a?(Hash)
 
-            @owner = Legion::Extensions::Developer::Helpers::ProjectRequest
+            @dependency_version = dependency.version
+            @owner = custody_owner
             @schema = Legion::Extensions::Developer::Helpers::ProjectSchema
             @scope_ref = scope_ref
             @operation_id = operation_id
             @input_ref = input_ref
             @input_digest = input_digest
-            @dependency_version = dependency.version
             resolved = resolve_current(action: action)
             return resolved unless resolved[:success]
 
@@ -64,6 +64,15 @@ module Legion
             @owner.commit_effect(scope_ref: @scope_ref, operation_id: @operation_id, input_digest: @input_digest,
                                  expected_state: @state[:state], state: state, payload: payload, task_context: @context,
                                  expected_generation: @state[:generation], expected_receipt_digest: @state[:transition_digest])
+          end
+
+          def custody_owner(**)
+            fleet = Legion::Extensions::Developer::Helpers::ProjectRequest
+            return fleet unless @dependency_version >= Gem::Version.new('0.1.12')
+
+            require 'legion/extensions/developer/helpers/local_project_request'
+            local = Legion::Extensions::Developer::Helpers::LocalProjectRequest
+            local.local_candidate?(task_context: @context) ? local : fleet
           end
 
           def resolve_current(action:, **)
